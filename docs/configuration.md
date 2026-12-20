@@ -17,11 +17,11 @@ Set the top-level `terminal` key in either YAML file:
 terminal: cli
 ```
 
-| Value | Behavior |
-| --- | --- |
+| Value  | Behavior                                                                                                     |
+| ------ | ------------------------------------------------------------------------------------------------------------ |
 | `auto` | Default. Opens the dashboard when standard input and output are interactive, and prints log lines otherwise. |
-| `tui` | Opens the dashboard. Requires an interactive terminal. |
-| `cli` | Prints log lines. |
+| `tui`  | Opens the dashboard. Requires an interactive terminal.                                                       |
+| `cli`  | Prints log lines.                                                                                            |
 
 Use `--cli` or `--tui` to override the file for one run.
 
@@ -64,25 +64,25 @@ Replace the sample destination and names with your own. The server resolves tunn
 
 ## Server fields
 
-| YAML key | Type | Behavior |
-| --- | --- | --- |
-| `client_ids` | List of UUID strings | Allowed clients. At least one UUID is required. The server also accepts a single `client_id`. |
-| `allow_targets` | List of socket addresses | Exact IP and port pairs the server can dial. Use `"[2001:db8::10]:443"` for IPv6. |
-| `allow_all_targets` | Boolean | Defaults to `false`. Set to `true` in place of `allow_targets` to allow every destination. |
-| `directory` | Path string | Required for file storage. |
-| `transport` | Mapping | Backend settings shared by client and server. Defaults to file storage. |
+| YAML key            | Type                     | Behavior                                                                                      |
+| ------------------- | ------------------------ | --------------------------------------------------------------------------------------------- |
+| `client_ids`        | List of UUID strings     | Allowed clients. At least one UUID is required. The server also accepts a single `client_id`. |
+| `allow_targets`     | List of socket addresses | Exact IP and port pairs the server can dial. Use `"[2001:db8::10]:443"` for IPv6.             |
+| `allow_all_targets` | Boolean                  | Defaults to `false`. Set to `true` in place of `allow_targets` to allow every destination.    |
+| `directory`         | Path string              | Required for file storage.                                                                    |
+| `transport`         | Mapping                  | Backend settings shared by client and server. Defaults to file storage.                       |
 
 ## Client fields
 
-| YAML key | Type | Behavior |
-| --- | --- | --- |
-| `client_id` | UUID string | Must be authorized on the server. If omitted, the client generates a UUID and saves it to the YAML file. |
-| `listen` | Socket address | HTTP CONNECT loopback listener. Defaults to `127.0.0.1:8080`. |
-| `socks5_listen` | Socket address | Optional SOCKS5 CONNECT loopback listener. |
-| `tunnel_targets` | List of strings | DNS names, DNS wildcards, IP addresses, or CIDRs selected for tunneling. |
-| `forward` | Mapping | Optional fixed TCP forward with a loopback `listen` address and a destination `target` IP and port. Always uses the tunnel. |
-| `directory` | Path string | Required for file storage. |
-| `transport` | Mapping | Backend settings shared by client and server. Defaults to file storage. |
+| YAML key         | Type            | Behavior                                                                                                                    |
+| ---------------- | --------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `client_id`      | UUID string     | Must be authorized on the server. If omitted, the client generates a UUID and saves it to the YAML file.                    |
+| `listen`         | Socket address  | HTTP CONNECT loopback listener. Defaults to `127.0.0.1:8080`.                                                               |
+| `socks5_listen`  | Socket address  | Optional SOCKS5 CONNECT loopback listener.                                                                                  |
+| `tunnel_targets` | List of strings | DNS names, DNS wildcards, IP addresses, or CIDRs selected for tunneling.                                                    |
+| `forward`        | Mapping         | Optional fixed TCP forward with a loopback `listen` address and a destination `target` IP and port. Always uses the tunnel. |
+| `directory`      | Path string     | Required for file storage.                                                                                                  |
+| `transport`      | Mapping         | Backend settings shared by client and server. Defaults to file storage.                                                     |
 
 ### Routing and DNS
 
@@ -95,17 +95,17 @@ Replace the sample destination and names with your own. The server resolves tunn
 
 Set the same backend and namespace on both endpoints. Run one server per namespace.
 
-| YAML key under `transport` | Applies to | Value |
-| --- | --- | --- |
-| `kind` | All | `file` (default), `s3`, or `webdav`. |
-| `endpoint` | S3, WebDAV | Custom S3 endpoint or the base WebDAV collection URL. Required for WebDAV. For AWS S3, omit it to use the SDK endpoint. |
-| `bucket` | S3 | Required bucket name. |
-| `region` | S3 | Region string. When omitted, the AWS SDK uses its configuration chain. |
-| `path_style` | S3 | Boolean. Defaults to `true` with a custom endpoint and `false` otherwise. |
-| `prefix` | S3, WebDAV | Namespace, default `filevpn`. Use 1–128 ASCII letters, digits, hyphens, or underscores. |
-| `access_key_id`, `secret_access_key` | S3 | Optional static credential pair. Supply both fields together. |
-| `session_token` | S3 | Optional token used with temporary credentials. Supply it with the key pair. |
-| `username`, `password` | WebDAV | Optional Basic Auth credentials. Supply both fields together and use HTTPS. |
+| YAML key under `transport`           | Applies to | Value                                                                                                                   |
+| ------------------------------------ | ---------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `kind`                               | All        | `file` (default), `s3`, or `webdav`.                                                                                    |
+| `endpoint`                           | S3, WebDAV | Custom S3 endpoint or the base WebDAV collection URL. Required for WebDAV. For AWS S3, omit it to use the SDK endpoint. |
+| `bucket`                             | S3         | Required bucket name.                                                                                                   |
+| `region`                             | S3         | Region string. When omitted, the AWS SDK uses its configuration chain.                                                  |
+| `path_style`                         | S3         | Boolean. Defaults to `true` with a custom endpoint and `false` otherwise.                                               |
+| `prefix`                             | S3, WebDAV | Namespace, default `filevpn`. Use 1–128 ASCII letters, digits, hyphens, or underscores.                                 |
+| `access_key_id`, `secret_access_key` | S3         | Optional static credential pair. Supply both fields together.                                                           |
+| `session_token`                      | S3         | Optional token used with temporary credentials. Supply it with the key pair.                                            |
+| `username`, `password`               | WebDAV     | Optional Basic Auth credentials. Supply both fields together and use HTTPS.                                             |
 
 For file storage, set `directory` at the top level. The filesystem must make completed writes visible to both endpoints and support atomic rename within a directory.
 

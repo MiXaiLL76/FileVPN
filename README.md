@@ -13,12 +13,12 @@
 
 FileVPN connects TCP applications to destinations reachable from another machine. The client exposes a local HTTP CONNECT or SOCKS5 proxy, and the server opens the destination socket. The two endpoints exchange frames through a **shared folder**, **S3-compatible storage**, or **WebDAV**. Both endpoints need access to the same storage.
 
-| I want to… | Start here |
-| --- | --- |
-| Connect an application on my host through a VPN-connected VM | [Shared folder](docs/examples/shared-folder/index.md) |
-| Use object storage or a WebDAV server | [S3](docs/examples/s3/index.md) · [WebDAV](docs/examples/web-dav/index.md) |
-| Run SSH, use a bastion, or forward ports | [SSH & ProxyJump](docs/examples/ssh.md) |
-| Tunnel only selected hosts or networks | [Split routing and DNS](docs/configuration.md#routing-and-dns) |
+| I want to…                                                   | Start here                                                                 |
+| ------------------------------------------------------------ | -------------------------------------------------------------------------- |
+| Connect an application on my host through a VPN-connected VM | [Shared folder](docs/examples/shared-folder/index.md)                      |
+| Use object storage or a WebDAV server                        | [S3](docs/examples/s3/index.md) · [WebDAV](docs/examples/web-dav/index.md) |
+| Run SSH, use a bastion, or forward ports                     | [SSH & ProxyJump](docs/examples/ssh.md)                                    |
+| Tunnel only selected hosts or networks                       | [Split routing and DNS](docs/configuration.md#routing-and-dns)             |
 
 ## Quick start
 

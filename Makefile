@@ -3,6 +3,7 @@
 CARGO ?= cargo
 DOCKER ?= docker
 PYTHON ?= python3
+PRE_COMMIT ?= pre-commit
 DOCS_VENV ?= .venv-docs
 ZENSICAL ?= $(DOCS_VENV)/bin/zensical
 VERSION := $(shell sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml)
@@ -15,7 +16,7 @@ LINUX_ARCHIVE := $(RELEASE_NAME)-linux-x86_64.tar.gz
 WINDOWS_ARCHIVE := $(RELEASE_NAME)-windows-x86_64.zip
 IMAGE_ARCHIVE := $(RELEASE_NAME)-docker-linux-x86_64.tar.gz
 
-.PHONY: help version build build-all fmt lint test check ci docker-build docs-install docs-build docs-serve release-linux release-windows release-macos release-image release
+.PHONY: help version build build-all fmt format lint test check ci docker-build docs-install docs-build docs-serve release-linux release-windows release-macos release-image release
 
 help: ## Show available targets
 	@awk 'BEGIN {FS = ":.*## "} /^[a-z-]+:.*## / {printf "  %-18s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -30,6 +31,10 @@ build-all: release-linux release-windows ## Build and package Linux and Windows 
 
 fmt: ## Format Rust sources
 	$(CARGO) fmt
+
+format: fmt ## Format Rust and Markdown and run lint checks
+	$(MAKE) lint
+	$(PRE_COMMIT) run --all-files
 
 lint: ## Check formatting and run Clippy
 	$(CARGO) fmt --check

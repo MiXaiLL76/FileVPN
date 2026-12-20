@@ -1,0 +1,16 @@
+TODO.md
+/target/
+/site/
+/.venv-docs/
+__pycache__/
+*.rs.bk
+*.log
+*.logs
+.DS_Store
+Thumbs.db
+.env
+.env.*
+!.env.example
+/config/*.local.toml
+/config/*.local.yaml
+/config/*.local.yml

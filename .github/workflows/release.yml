@@ -1,0 +1,142 @@
+name: Release assets
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag of an existing GitHub Release
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-assets-${{ github.event.release.tag_name || inputs.tag }}
+  cancel-in-progress: false
+
+env:
+  RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      image: ${{ steps.version.outputs.image }}
+    steps:
+      - name: Check release tag
+        run: |
+          if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$ ]]; then
+            printf 'Invalid release tag: %s\n' "$RELEASE_TAG" >&2
+            exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
+          persist-credentials: false
+
+      - name: Validate release version
+        id: version
+        run: |
+          test "$RELEASE_TAG" = "v$(make --no-print-directory version)"
+          if [[ "$GITHUB_EVENT_NAME" == release ]]; then
+            test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          fi
+          printf 'image=ghcr.io/%s\n' "${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+
+      - name: Install Rust and check the release
+        run: |
+          rustup toolchain install 1.97 --profile minimal --component rustfmt --component clippy
+          make check CARGO='cargo +1.97'
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build release archives
+        env:
+          IMAGE: ${{ steps.version.outputs.image }}
+        run: make release IMAGE="$IMAGE" TAG="$RELEASE_TAG"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-assets
+          path: |
+            target/dist/filevpn-${{ env.RELEASE_TAG }}-linux-x86_64.tar.gz
+            target/dist/filevpn-${{ env.RELEASE_TAG }}-windows-x86_64.zip
+            target/dist/filevpn-${{ env.RELEASE_TAG }}-docker-linux-x86_64.tar.gz
+            target/dist/SHA256SUMS
+          if-no-files-found: error
+
+  windows-smoke:
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-assets
+          path: artifacts
+
+      - name: Run the Windows executable
+        shell: pwsh
+        run: |
+          $name = "filevpn-{0}-windows-x86_64" -f $env:RELEASE_TAG
+          Expand-Archive -LiteralPath "artifacts/$name.zip" -DestinationPath unpack
+          Set-Location "unpack/$name"
+          $version = & .\filevpn.exe --version
+          if ($LASTEXITCODE -ne 0 -or $version -ne "filevpn $($env:RELEASE_TAG.Substring(1))") {
+            throw "Unexpected Windows binary version: $version"
+          }
+          & .\filevpn.exe client --help
+          exit $LASTEXITCODE
+
+  publish:
+    needs: [build, windows-smoke]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-assets
+          path: artifacts
+
+      - name: Verify the release and archives
+        working-directory: artifacts
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view "$RELEASE_TAG" --json isDraft --jq '.isDraft' | grep -Fx false
+          sha256sum --check SHA256SUMS
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publish the tested Docker image
+        working-directory: artifacts
+        env:
+          IMAGE: ${{ needs.build.outputs.image }}
+        run: |
+          docker load --input "filevpn-$RELEASE_TAG-docker-linux-x86_64.tar.gz"
+          docker image push "$IMAGE:$RELEASE_TAG"
+
+      - name: Attach archives to the existing release
+        working-directory: artifacts
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload "$RELEASE_TAG" \
+            "filevpn-$RELEASE_TAG-linux-x86_64.tar.gz" \
+            "filevpn-$RELEASE_TAG-windows-x86_64.zip" \
+            "filevpn-$RELEASE_TAG-docker-linux-x86_64.tar.gz" SHA256SUMS --clobber

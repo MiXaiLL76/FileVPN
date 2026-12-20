@@ -1,0 +1,26 @@
+[project]
+site_name = "FileVPN"
+site_description = "Storage-backed TCP tunneling over shared directories, S3, and WebDAV"
+site_url = "https://mixaill76.github.io/FileVPN/"
+repo_url = "https://github.com/MiXaiLL76/FileVPN"
+repo_name = "MiXaiLL76/FileVPN"
+
+nav = [
+  { "Overview" = "index.md" },
+  { "Configuration" = "configuration.md" },
+  { "Examples" = [
+    { "Overview" = "examples/index.md" },
+    { "Shared folder" = "examples/shared-folder/index.md" },
+    { "S3 storage" = "examples/s3/index.md" },
+    { "WebDAV" = "examples/web-dav/index.md" },
+  ] },
+  { "Protocol" = "protocol.md" },
+  { "Architecture" = "decisions/0001-storage-backed-tunnel.md" },
+]
+
+[project.theme]
+features = ["navigation.top", "content.code.copy", "search.highlight"]
+
+[project.markdown_extensions.tables]
+
+[project.markdown_extensions.pymdownx.superfences]

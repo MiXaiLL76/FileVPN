@@ -1,0 +1,9 @@
+client_id: "58a22a03-a819-47c6-808b-1aeef34ce24d"
+listen: "127.0.0.1:8181"
+tunnel_targets:
+  - "*.ai.example.com"
+  - "*.internal.example.com"
+transport:
+  kind: webdav
+  endpoint: "https://webdav.example.com/"
+  prefix: filevpn-webdav-example

@@ -1,0 +1,7 @@
+client_id: "58a22a03-a819-47c6-808b-1aeef34ce24d"
+allow_all_targets: true
+transport:
+  kind: s3
+  bucket: example-filevpn-bucket
+  region: us-east-1
+  prefix: filevpn-s3-example

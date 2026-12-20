@@ -188,9 +188,9 @@ impl MessageSink for RemoteSlot {
 }
 
 impl MessageSource for RemoteSlot {
-    async fn receive(&mut self) -> io::Result<Message> {
+    async fn receive_with_wait(&mut self, wait: Option<Duration>) -> io::Result<Message> {
         let key = self.key(self.sequence);
-        let bytes = timeout(SLOT_TIMEOUT, async {
+        let fetch = async {
             let mut delay = MIN_POLL;
             loop {
                 match self.storage.get(&key).await {
@@ -201,8 +201,11 @@ impl MessageSource for RemoteSlot {
                 }
                 backoff(&mut delay).await;
             }
-        })
-        .await??;
+        };
+        let bytes = match wait {
+            Some(wait) => timeout(wait, fetch).await??,
+            None => fetch.await?,
+        };
         let frame = Frame::decode(&bytes).map_err(io::Error::other)?;
         if frame.session != self.session
             || frame.direction != self.direction

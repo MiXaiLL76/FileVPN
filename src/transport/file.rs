@@ -64,8 +64,8 @@ impl MessageSink for Slot {
 }
 
 impl MessageSource for Slot {
-    async fn receive(&mut self) -> io::Result<Message> {
-        let file = timeout(IO_TIMEOUT, async {
+    async fn receive_with_wait(&mut self, wait: Option<Duration>) -> io::Result<Message> {
+        let open = async {
             loop {
                 match File::open(&self.path).await {
                     Err(error) if error.kind() == io::ErrorKind::NotFound => {
@@ -81,8 +81,11 @@ impl MessageSource for Slot {
                     result => return result,
                 }
             }
-        })
-        .await??;
+        };
+        let file = match wait {
+            Some(wait) => timeout(wait, open).await??,
+            None => open.await?,
+        };
 
         let mut reader = file.take((MAX_FRAME_LEN + 1) as u64);
         let mut bytes = Vec::new();

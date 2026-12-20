@@ -2,14 +2,14 @@ use std::io;
 use std::net::SocketAddr;
 use std::path::Path;
 use std::pin::Pin;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::task::JoinSet;
-use tokio::time::timeout;
+use tokio::time::{Instant, sleep_until, timeout};
 use uuid::Uuid;
 
 use crate::monitor::{Connection, Monitor};
@@ -529,10 +529,11 @@ async fn relay(
     connection: Option<&Connection>,
 ) -> io::Result<()> {
     let (mut read, mut write) = socket.split();
+    let last_activity = Mutex::new(Instant::now());
     let upload = async {
         let mut buffer = vec![0; MAX_DATA_LEN];
         loop {
-            let count = timeout(STREAM_TIMEOUT, read.read(&mut buffer)).await??;
+            let count = read.read(&mut buffer).await?;
             if count == 0 {
                 outgoing.send(Message::HalfClose).await?;
                 return outgoing.flush().await;
@@ -543,6 +544,7 @@ async fn relay(
                     bytes: buffer[..count].to_vec(),
                 })
                 .await?;
+            *last_activity.lock().expect("relay activity lock") = Instant::now();
             if let Some(connection) = connection {
                 connection.record(count);
             }
@@ -550,9 +552,10 @@ async fn relay(
     };
     let download = async {
         loop {
-            match incoming.receive().await? {
+            match incoming.receive_with_wait(None).await? {
                 Message::Data { stream, bytes } if stream == STREAM => {
                     timeout(STREAM_TIMEOUT, write.write_all(&bytes)).await??;
+                    *last_activity.lock().expect("relay activity lock") = Instant::now();
                     if let Some(connection) = connection {
                         connection.record(bytes.len());
                     }
@@ -562,8 +565,22 @@ async fn relay(
             }
         }
     };
-    tokio::try_join!(upload, download)?;
-    Ok(())
+    let idle = async {
+        loop {
+            let deadline = *last_activity.lock().expect("relay activity lock") + STREAM_TIMEOUT;
+            if Instant::now() >= deadline {
+                return Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    "tunnel idle in both directions",
+                ));
+            }
+            sleep_until(deadline).await;
+        }
+    };
+    tokio::select! {
+        result = async { tokio::try_join!(upload, download).map(|_| ()) } => result,
+        result = idle => result,
+    }
 }
 
 struct MeteredSocket<'a>(&'a mut TcpStream, &'a Connection);
@@ -709,7 +726,7 @@ mod tests {
     }
 
     impl MessageSource for MemorySource {
-        async fn receive(&mut self) -> io::Result<Message> {
+        async fn receive_with_wait(&mut self, _wait: Option<Duration>) -> io::Result<Message> {
             let bytes = self.rx.recv().await.ok_or(io::ErrorKind::UnexpectedEof)?;
             let frame = Frame::decode(&bytes).map_err(io::Error::other)?;
             if frame.session != self.session

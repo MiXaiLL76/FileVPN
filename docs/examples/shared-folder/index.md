@@ -4,7 +4,7 @@ Run the FileVPN client on the host and the server in a VPN-connected VM. The cli
 
 ## Set up the shared folder
 
-1. Run `make build-all` from the repository root. The Windows executable is at `target/dist/bin/windows-x86_64/filevpn.exe` and the Linux executable is at `target/dist/bin/linux-x86_64/filevpn`.
+1. On Linux, run `make build-all` from the repository root for the Linux and Windows archives. On macOS, run `make release-macos` for the native archive. Extract the archive and use `filevpn.exe` on Windows or `filevpn` on Linux and macOS.
 2. Copy the executable and both configuration files, [server.yaml](server.yaml) and [client.yaml](client.yaml), to a folder visible from the host and VM. Create a `mailbox` subdirectory. Both processes need permission to read, create, rename, and delete files there.
 3. Replace the sample names in `client.yaml` with your own. The rule `*.ai.example.com` matches subdomains at any depth. Add a separate rule for the sign-in hostname if the application redirects to a different domain.
 
@@ -22,7 +22,7 @@ Open a terminal in the shared folder on each machine. For example, the path migh
 .\filevpn.exe client --config client.yaml
 ```
 
-On Linux, use `./filevpn` with the same arguments.
+On Linux and macOS, use `./filevpn` with the same arguments.
 
 ## Test from the host
 
@@ -35,3 +35,19 @@ curl.exe -v --proxy http://127.0.0.1:8181 https://app.ai.example.com/
 `200 Connection Established` confirms that the VM opened a TCP connection. The server log shows the requested hostname and the address resolved by the VM. If the application redirects to a sign-in service, check that its hostname also appears in the server log.
 
 To check direct routing, repeat the request with a public HTTPS site outside `tunnel_targets`. The client should reach it from the host while the FileVPN server in the VM is stopped.
+
+## Transfer a large file
+
+On the VM, open a terminal in a directory containing a test file named `large.bin` and start `python3 -m http.server 9000 --bind 127.0.0.1`. On Windows, use `py -m http.server 9000 --bind 127.0.0.1`. Keep the FileVPN server running.
+
+Start the client with `--tunnel-target localhost` to temporarily route the test request through the VM, then download the file from the host:
+
+```powershell
+curl.exe --fail --proxy http://127.0.0.1:8181 --proxytunnel http://localhost:9000/large.bin --output received.bin
+```
+
+Compare the SHA-256 digests of the source and received files. Use `Get-FileHash` in PowerShell, `sha256sum` on Linux, or `shasum -a 256` on macOS.
+
+In a local Linux test with both FileVPN processes using the same directory, a 120,000,000-byte download finished in 90 seconds and the SHA-256 digests matched.
+
+FileVPN streams TCP bytes and imposes no total file-size limit. The shared-directory transport carries up to 16 KiB per data frame and waits for each frame to be consumed before publishing the next one in that direction. Transfer speed therefore depends on polling and shared-filesystem latency. The tunnel times out after 30 seconds with no payload progress in either direction. A stalled socket write or frame acknowledgment can also time out.

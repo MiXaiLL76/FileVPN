@@ -47,4 +47,6 @@ cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
 ```
 
-Use `make build-all` to build and package Linux and Windows x86-64 with Docker Buildx. Binary archives include the YAML files from `docs/examples/`. Run `make docs-install` once and `make docs-build` to generate the site in `site/`.
+Use `make build-all` on Linux to build and package Linux and Windows x86-64 with Docker Buildx. Run `make release-macos` on macOS to package the native architecture. GitHub Releases builds both Apple Silicon and Intel macOS archives alongside Linux and Windows. Binary archives include the YAML files from `docs/examples/`.
+
+Run `make docs-install` once and `make docs-build` to generate the site in `site/`.

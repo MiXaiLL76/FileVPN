@@ -9,18 +9,22 @@ from pathlib import Path
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("platform", choices=("linux", "windows"))
+    parser.add_argument("platform", choices=("linux", "windows", "macos"))
     parser.add_argument("version")
     parser.add_argument("directory", type=Path)
+    parser.add_argument("--arch", choices=("x86_64", "arm64"), default="x86_64")
     args = parser.parse_args()
     if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?", args.version):
         parser.error("version must be a release version without the v prefix")
+    if args.platform != "macos" and args.arch != "x86_64":
+        parser.error("arm64 packaging is supported only for macOS")
 
     executable = "filevpn.exe" if args.platform == "windows" else "filevpn"
-    archive = f"filevpn-v{args.version}-{args.platform}-x86_64"
+    platform_arch = f"{args.platform}-{args.arch}"
+    archive = f"filevpn-v{args.version}-{platform_arch}"
     root = Path(__file__).resolve().parents[1]
     result = args.directory.resolve()
-    binary = result / "bin" / f"{args.platform}-x86_64" / executable
+    binary = result / "bin" / platform_arch / executable
     with tempfile.TemporaryDirectory(dir=result) as temporary:
         stage = Path(temporary) / archive
         stage.mkdir()

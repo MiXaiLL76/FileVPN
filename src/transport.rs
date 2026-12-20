@@ -1,5 +1,6 @@
 use std::future::Future;
 use std::io;
+use std::time::Duration;
 
 #[cfg(test)]
 use tokio::sync::mpsc;
@@ -12,7 +13,14 @@ pub(crate) trait MessageSink {
 }
 
 pub(crate) trait MessageSource {
-    fn receive(&mut self) -> impl Future<Output = io::Result<Message>> + Send;
+    fn receive(&mut self) -> impl Future<Output = io::Result<Message>> + Send {
+        self.receive_with_wait(Some(Duration::from_secs(30)))
+    }
+
+    fn receive_with_wait(
+        &mut self,
+        wait: Option<Duration>,
+    ) -> impl Future<Output = io::Result<Message>> + Send;
 }
 
 #[cfg(test)]
@@ -190,10 +198,10 @@ impl MessageSink for TransportSlot {
 }
 
 impl MessageSource for TransportSlot {
-    async fn receive(&mut self) -> io::Result<Message> {
+    async fn receive_with_wait(&mut self, wait: Option<Duration>) -> io::Result<Message> {
         match self {
-            Self::File(slot) => slot.receive().await,
-            Self::Remote(slot) => slot.receive().await,
+            Self::File(slot) => slot.receive_with_wait(wait).await,
+            Self::Remote(slot) => slot.receive_with_wait(wait).await,
         }
     }
 }

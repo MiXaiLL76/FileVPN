@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-labelledby="title">
+  <title id="title">FileVPN FV monogram</title>
+  <defs>
+    <linearGradient id="tile" x2="1" y2="1">
+      <stop stop-color="#192c45"/>
+      <stop offset="1" stop-color="#0a1427"/>
+    </linearGradient>
+    <linearGradient id="signal" x2="1" y2="1">
+      <stop stop-color="#85ffce"/>
+      <stop offset="1" stop-color="#42d4f4"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="248" height="248" rx="56" fill="url(#tile)" stroke="#375371" stroke-width="4"/>
+  <path d="M37 68h82l-8 22H60v26h43l-8 22H60v50H37z" fill="#f3f8ff"/>
+  <path d="M112 103h25l23 58 38-93h26l-52 120h-25z" fill="url(#signal)"/>
+</svg>

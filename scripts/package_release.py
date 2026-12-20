@@ -29,6 +29,9 @@ def main():
         stage = Path(temporary) / archive
         stage.mkdir()
         shutil.copy2(binary, stage / executable)
+        shutil.copy2(root / "docs/assets/filevpn.svg", stage / "filevpn.svg")
+        if args.platform == "windows":
+            shutil.copy2(root / "docs/assets/filevpn.ico", stage / "filevpn.ico")
         examples = root / "docs/examples"
         for sample in sorted(examples.rglob("*.yaml")):
             destination = stage / "examples" / sample.relative_to(examples)

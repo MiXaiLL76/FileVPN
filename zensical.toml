@@ -11,6 +11,7 @@ nav = [
   { "Examples" = [
     { "Overview" = "examples/index.md" },
     { "Shared folder" = "examples/shared-folder/index.md" },
+    { "SSH" = "examples/ssh.md" },
     { "S3 storage" = "examples/s3/index.md" },
     { "WebDAV" = "examples/web-dav/index.md" },
   ] },
@@ -19,6 +20,8 @@ nav = [
 ]
 
 [project.theme]
+logo = "assets/filevpn.svg"
+favicon = "assets/filevpn.svg"
 features = ["navigation.top", "content.code.copy", "search.highlight"]
 
 [project.markdown_extensions.tables]

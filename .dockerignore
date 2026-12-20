@@ -1,5 +1,10 @@
 *
 !Cargo.toml
 !Cargo.lock
+!build.rs
+!docs/
+!docs/assets/
+!docs/assets/filevpn.ico
+!docs/assets/filevpn.rc
 !src/
 !src/**/*.rs

@@ -1,6 +1,7 @@
 # FileVPN examples
 
 [Shared folder between a host and a VPN-connected VM](shared-folder/index.md) runs HTTP CONNECT through the VM and resolves tunneled hostnames there.
+[SSH through FileVPN](ssh.md) covers SOCKS5, HTTP CONNECT, port forwarding, and ProxyJump.
 
 | End-to-end example | Status |
 | --- | --- |

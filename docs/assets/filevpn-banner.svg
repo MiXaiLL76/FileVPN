@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="320" viewBox="0 0 1120 320" role="img" aria-labelledby="title">
+  <title id="title">FileVPN — a TCP tunnel over shared storage</title>
+  <defs>
+    <linearGradient id="background" x2="1" y2="1">
+      <stop stop-color="#101c33"/>
+      <stop offset="1" stop-color="#091221"/>
+    </linearGradient>
+    <linearGradient id="signal" x2="1" y2="1">
+      <stop stop-color="#85ffce"/>
+      <stop offset="1" stop-color="#42d4f4"/>
+    </linearGradient>
+    <linearGradient id="grid-fade">
+      <stop stop-color="#fff" stop-opacity="0"/>
+      <stop offset="1" stop-color="#fff"/>
+    </linearGradient>
+    <pattern id="grid" width="28" height="28" patternUnits="userSpaceOnUse">
+      <path d="M28 0H0V28" fill="none" stroke="#264361" stroke-opacity=".48"/>
+    </pattern>
+    <mask id="fade">
+      <rect x="590" width="530" height="320" fill="url(#grid-fade)"/>
+    </mask>
+    <clipPath id="frame">
+      <rect width="1120" height="320" rx="24"/>
+    </clipPath>
+  </defs>
+  <g clip-path="url(#frame)">
+    <rect width="1120" height="320" fill="url(#background)"/>
+    <rect width="1120" height="320" fill="url(#grid)" mask="url(#fade)"/>
+    <path d="M0 0h462l-56 4H0z" fill="url(#signal)"/>
+    <g transform="translate(48 81) scale(.43)">
+      <rect x="4" y="4" width="248" height="248" rx="56" fill="#15263e" stroke="#375371" stroke-width="4"/>
+      <path d="M37 68h82l-8 22H60v26h43l-8 22H60v50H37z" fill="#f3f8ff"/>
+      <path d="M112 103h25l23 58 38-93h26l-52 120h-25z" fill="url(#signal)"/>
+    </g>
+    <text x="179" y="166" fill="#f3f8ff" font-family="system-ui, sans-serif" font-size="90" font-weight="750" letter-spacing="-5">FileVPN</text>
+    <text x="53" y="240" fill="#b9c9de" font-family="system-ui, sans-serif" font-size="34">A TCP tunnel over shared storage</text>
+    <g fill="none" stroke="#365674" stroke-width="2">
+      <rect x="652" y="98" width="400" height="124" rx="22" stroke-dasharray="5 7"/>
+      <path d="M705 160h101m95 0h98"/>
+    </g>
+    <g fill="#13243b" stroke="#486c8a" stroke-width="2">
+      <rect x="668" y="137" width="46" height="46" rx="10"/>
+      <rect x="991" y="137" width="46" height="46" rx="10"/>
+    </g>
+    <g fill="none" stroke="#b9c9de" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="m683 152 6 8-6 8m11 0h6"/>
+      <path d="M1005 152h18v6h-18zm0 10h18v6h-18z"/>
+    </g>
+    <path d="M808 135h31l9 9h43a8 8 0 0 1 8 8v29a8 8 0 0 1-8 8h-83a8 8 0 0 1-8-8v-38a8 8 0 0 1 8-8z" fill="#173346" stroke="url(#signal)" stroke-width="2.5"/>
+    <path d="M816 159h66m-66 12h42" stroke="#6de5da" stroke-width="2.5" stroke-linecap="round"/>
+    <g fill="#8ef5d6">
+      <rect x="748" y="156" width="8" height="8" rx="2"/>
+      <rect x="950" y="156" width="8" height="8" rx="2"/>
+    </g>
+    <g fill="#a4b9d1" font-family="monospace" font-size="14" letter-spacing="2" text-anchor="middle">
+      <text x="691" y="252">CLIENT</text>
+      <text x="850" y="252">STORAGE</text>
+      <text x="1014" y="252">SERVER</text>
+    </g>
+  </g>
+</svg>

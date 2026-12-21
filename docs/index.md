@@ -135,8 +135,8 @@ curl --proxy http://127.0.0.1:8181 https://app.ai.example.com/
 
 # Client machine: validate, start, and test through the local proxy
 
-.\filevpn.exe check --config client.yaml
-.\filevpn.exe client --config client.yaml
+.\\filevpn.exe check --config client.yaml
+.\\filevpn.exe client --config client.yaml
 curl.exe --proxy http://127.0.0.1:8181 https://app.ai.example.com/
 </code></pre>
 

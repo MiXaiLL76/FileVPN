@@ -1,6 +1,7 @@
 use std::io;
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
 
+use http::{Method, Uri};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
@@ -13,6 +14,11 @@ pub(crate) enum Proxy {
     Forward(SocketAddr),
 }
 
+pub(crate) struct ForwardRequest {
+    pub(crate) head: Vec<u8>,
+    pub(crate) content_length: u64,
+}
+
 pub(crate) enum Reply {
     Connected,
     BadRequest,
@@ -21,11 +27,14 @@ pub(crate) enum Reply {
 }
 
 impl Proxy {
-    pub(crate) async fn request(self, socket: &mut TcpStream) -> io::Result<Option<Destination>> {
+    pub(crate) async fn request(
+        self,
+        socket: &mut TcpStream,
+    ) -> io::Result<Option<(Destination, Option<ForwardRequest>)>> {
         match self {
             Self::Http => http_request(socket).await.map(Some),
-            Self::Socks5 => socks_request(socket).await,
-            Self::Forward(target) => Ok(Some(Destination::Ip(target))),
+            Self::Socks5 => Ok(socks_request(socket).await?.map(|target| (target, None))),
+            Self::Forward(target) => Ok(Some((Destination::Ip(target), None))),
         }
     }
 
@@ -55,30 +64,125 @@ impl Proxy {
     }
 }
 
-async fn http_request(socket: &mut TcpStream) -> io::Result<Destination> {
-    let mut header = Vec::new();
-    while header.len() < 8192 {
-        header.push(socket.read_u8().await?);
-        if header.ends_with(b"\r\n\r\n") {
-            let request = std::str::from_utf8(&header).map_err(|_| invalid_request())?;
-            let first_line = request.split("\r\n").next().ok_or_else(invalid_request)?;
-            let mut fields = first_line.split(' ');
-            if let (Some("CONNECT"), Some(target), Some("HTTP/1.1" | "HTTP/1.0"), None) =
-                (fields.next(), fields.next(), fields.next(), fields.next())
-            {
-                if let Ok(address) = target.parse::<SocketAddr>() {
-                    return Ok(Destination::Ip(address));
-                }
-                let (host, port) = target.rsplit_once(':').ok_or_else(invalid_request)?;
-                if host.contains(':') {
-                    return Err(invalid_request());
-                }
-                return Destination::new(host, port.parse().map_err(|_| invalid_request())?);
-            }
-            break;
+async fn http_request(socket: &mut TcpStream) -> io::Result<(Destination, Option<ForwardRequest>)> {
+    let mut head = Vec::new();
+    while head.len() < 8192 {
+        head.push(socket.read_u8().await?);
+        if head.ends_with(b"\r\n\r\n") {
+            return parse_http_request(&head);
         }
     }
     Err(invalid_request())
+}
+
+fn parse_http_request(head: &[u8]) -> io::Result<(Destination, Option<ForwardRequest>)> {
+    let mut headers = [httparse::EMPTY_HEADER; 100];
+    let mut request = httparse::Request::new(&mut headers);
+    if !request
+        .parse(head)
+        .map_err(|_| invalid_request())?
+        .is_complete()
+    {
+        return Err(invalid_request());
+    }
+    let method = request.method.ok_or_else(invalid_request)?;
+    let target = request.path.ok_or_else(invalid_request)?;
+    if method == "CONNECT" {
+        if let Ok(address) = target.parse::<SocketAddr>() {
+            return Ok((Destination::Ip(address), None));
+        }
+        let (host, port) = target.rsplit_once(':').ok_or_else(invalid_request)?;
+        if host.contains(':') {
+            return Err(invalid_request());
+        }
+        let destination = Destination::new(host, port.parse().map_err(|_| invalid_request())?)?;
+        return Ok((destination, None));
+    }
+
+    let method = Method::from_bytes(method.as_bytes()).map_err(|_| invalid_request())?;
+    let uri = target.parse::<Uri>().map_err(|_| invalid_request())?;
+    let authority = uri.authority().ok_or_else(invalid_request)?;
+    if uri.scheme_str() != Some("http") || target.contains('#') || authority.as_str().contains('@')
+    {
+        return Err(invalid_request());
+    }
+    let authority_host = uri.host().ok_or_else(invalid_request)?;
+    let port = match authority.as_str().strip_prefix(authority_host) {
+        Some("") => 80,
+        Some(suffix) => suffix
+            .strip_prefix(':')
+            .filter(|port| port.bytes().all(|byte| byte.is_ascii_digit()))
+            .and_then(|port| port.parse::<u16>().ok())
+            .ok_or_else(invalid_request)?,
+        None => return Err(invalid_request()),
+    };
+    let host = authority_host
+        .strip_prefix('[')
+        .and_then(|host| host.strip_suffix(']'))
+        .unwrap_or(authority_host);
+    let destination = Destination::new(host, port)?;
+    let path = uri.path_and_query().map_or("/", |path| path.as_str());
+    let path_prefix = if path.starts_with('?') { "/" } else { "" };
+    let mut forwarded = format!(
+        "{method} {path_prefix}{path} HTTP/1.1\r\nHost: {authority}\r\nConnection: close\r\n"
+    )
+    .into_bytes();
+    let mut content_length = None;
+    let mut connection_headers = Vec::new();
+
+    for header in request.headers.iter() {
+        if header.name.eq_ignore_ascii_case("connection") {
+            let value = std::str::from_utf8(header.value).map_err(|_| invalid_request())?;
+            connection_headers.extend(value.split(',').map(str::trim));
+        }
+        if header.name.eq_ignore_ascii_case("transfer-encoding") {
+            return Err(invalid_request());
+        }
+        if header.name.eq_ignore_ascii_case("content-length") {
+            let value = std::str::from_utf8(header.value)
+                .map_err(|_| invalid_request())?
+                .trim();
+            if content_length.is_some() || !value.bytes().all(|byte| byte.is_ascii_digit()) {
+                return Err(invalid_request());
+            }
+            content_length = Some(value.parse::<u64>().map_err(|_| invalid_request())?);
+        }
+    }
+    for header in request.headers.iter() {
+        if [
+            "host",
+            "connection",
+            "proxy-connection",
+            "proxy-authorization",
+            "proxy-authenticate",
+            "keep-alive",
+            "te",
+            "trailer",
+            "upgrade",
+            "content-length",
+        ]
+        .iter()
+        .chain(connection_headers.iter())
+        .any(|name| header.name.eq_ignore_ascii_case(name))
+        {
+            continue;
+        }
+        forwarded.extend_from_slice(header.name.as_bytes());
+        forwarded.extend_from_slice(b": ");
+        forwarded.extend_from_slice(header.value);
+        forwarded.extend_from_slice(b"\r\n");
+    }
+    if let Some(length) = content_length {
+        forwarded.extend_from_slice(format!("Content-Length: {length}\r\n").as_bytes());
+    }
+    forwarded.extend_from_slice(b"\r\n");
+    Ok((
+        destination,
+        Some(ForwardRequest {
+            head: forwarded,
+            content_length: content_length.unwrap_or(0),
+        }),
+    ))
 }
 
 async fn socks_request(socket: &mut TcpStream) -> io::Result<Option<Destination>> {

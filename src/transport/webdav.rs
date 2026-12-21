@@ -22,14 +22,7 @@ impl WebDav {
         prefix: &str,
         credentials: Option<(String, String)>,
     ) -> io::Result<Self> {
-        let https_endpoint;
-        let endpoint = if let Some(address) = endpoint.strip_prefix("davs://") {
-            https_endpoint = format!("https://{address}");
-            &https_endpoint
-        } else {
-            endpoint
-        };
-        let endpoint = super::remote::endpoint_url(endpoint)?;
+        let endpoint = super::remote::webdav_endpoint_url(endpoint)?;
         if credentials.is_some() && endpoint.scheme() != "https" {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,

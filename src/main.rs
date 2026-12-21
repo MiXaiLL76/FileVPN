@@ -40,6 +40,15 @@ enum Command {
         #[command(flatten)]
         options: ClientOptions,
     },
+    /// Validate a client or server configuration and storage access
+    Check {
+        /// Read settings from a TOML or YAML file
+        #[arg(long)]
+        config: PathBuf,
+        /// Validate the configuration without contacting storage
+        #[arg(long)]
+        offline: bool,
+    },
 }
 
 #[derive(Args)]
@@ -102,7 +111,13 @@ async fn run(cli: Cli) -> Result<(), Box<dyn Error>> {
                 .await?;
             let targets = (!config.allow_all_targets).then_some(config.allow_targets.as_slice());
             let title = format!("SERVER  ·  {} authorized clients", clients.len());
-            let service = tunnel::serve_monitored(storage, &clients, targets, monitor.clone());
+            let service = tunnel::serve_monitored_with_idle_timeout(
+                storage,
+                &clients,
+                targets,
+                monitor.clone(),
+                config.idle_timeout,
+            );
             run_endpoint(tui, &title, &monitor, service).await
         }
         Command::Client {
@@ -121,6 +136,7 @@ async fn run(cli: Cli) -> Result<(), Box<dyn Error>> {
                 socks5_listen,
                 forward,
                 tunnel_targets,
+                idle_timeout,
             } = options.resolve(config.as_deref())?;
             let tui = terminal.dashboard(configured_terminal);
             let monitor = open_monitor(&log_file, tui)?;
@@ -133,14 +149,7 @@ async fn run(cli: Cli) -> Result<(), Box<dyn Error>> {
                         .display()
                 ));
             }
-            if !listen.ip().is_loopback()
-                || socks5_listen.is_some_and(|address| !address.ip().is_loopback())
-                || forward
-                    .as_ref()
-                    .is_some_and(|forward| !forward.listen.ip().is_loopback())
-            {
-                return Err("proxy listeners must use loopback".into());
-            }
+            validate_listeners(listen, socks5_listen, forward.as_ref())?;
             let listener = tokio::net::TcpListener::bind(listen).await?;
             let address = listener.local_addr()?;
             monitor.log(format_args!("CONNECT listening on {address}"));
@@ -169,7 +178,7 @@ async fn run(cli: Cli) -> Result<(), Box<dyn Error>> {
                 None => None,
             };
             let title = format!("CLIENT  ·  {address}  ·  ID {client_id}");
-            let service = tunnel::proxy_monitored(
+            let service = tunnel::proxy_monitored_with_idle_timeout(
                 storage,
                 listener,
                 socks,
@@ -177,10 +186,139 @@ async fn run(cli: Cli) -> Result<(), Box<dyn Error>> {
                 ClientId(client_id),
                 tunnel_targets,
                 monitor.clone(),
+                idle_timeout,
             );
             run_endpoint(tui, &title, &monitor, service).await
         }
+        Command::Check { config, offline } => check_config(&config, offline).await,
     }
+}
+
+fn validate_listeners(
+    listen: std::net::SocketAddr,
+    socks5_listen: Option<std::net::SocketAddr>,
+    forward: Option<&config::Forward>,
+) -> io::Result<()> {
+    let listeners = [
+        ("listen", Some(listen)),
+        ("socks5_listen", socks5_listen),
+        ("forward.listen", forward.map(|forward| forward.listen)),
+    ];
+    for (index, (name, address)) in listeners.iter().enumerate() {
+        let Some(address) = address else { continue };
+        if !address.ip().is_loopback() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("{name} must use a loopback address"),
+            ));
+        }
+        if address.port() != 0
+            && let Some((other, _)) = listeners[..index]
+                .iter()
+                .find(|(_, previous)| previous.as_ref() == Some(address))
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("{name} and {other} cannot both listen on {address}"),
+            ));
+        }
+    }
+    Ok(())
+}
+
+async fn check_config(path: &Path, offline: bool) -> Result<(), Box<dyn Error>> {
+    use config::{ClientOptions, ConfigRole, ServerOptions, detect_role};
+
+    let role = detect_role(path)?;
+    println!("filevpn check: {} ({role})", path.display());
+    match role {
+        ConfigRole::Client => {
+            let options: ClientOptions = config::load(path)?;
+            let settings = options.resolve_for_check(Some(path))?;
+            validate_listeners(
+                settings.listen,
+                settings.socks5_listen,
+                settings.forward.as_ref(),
+            )?;
+            settings
+                .transport
+                .validate_static(settings.directory.as_deref())?;
+            println!("config: ok");
+            println!("client_id: {}", settings.client_id);
+            println!("proxy: http://{}", settings.listen);
+            if let Some(address) = settings.socks5_listen {
+                println!("socks5: socks5h://{address}");
+            }
+            if let Some(forward) = &settings.forward {
+                println!("forward: {} -> {}", forward.listen, forward.target);
+            }
+            if settings.tunnel_targets.is_empty() {
+                println!("routing: tunnel all proxied connections (tunnel_targets is empty)");
+            } else {
+                println!(
+                    "routing: tunnel {}; other destinations connect directly",
+                    settings
+                        .tunnel_targets
+                        .iter()
+                        .map(ToString::to_string)
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                );
+            }
+            check_storage(settings.transport, settings.directory, path, offline).await?;
+        }
+        ConfigRole::Server => {
+            let options: ServerOptions = config::load(path)?;
+            let settings = options.resolve(Some(path))?;
+            settings
+                .transport
+                .validate_static(settings.directory.as_deref())?;
+            println!("config: ok");
+            println!("clients: {} authorized", settings.client_ids.len());
+            if settings.allow_all_targets {
+                println!("policy: allow_all_targets (every destination is permitted)");
+            } else {
+                println!(
+                    "policy: {} exact destination(s): {}",
+                    settings.allow_targets.len(),
+                    settings
+                        .allow_targets
+                        .iter()
+                        .map(ToString::to_string)
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                );
+            }
+            check_storage(settings.transport, settings.directory, path, offline).await?;
+        }
+    }
+    Ok(())
+}
+
+async fn check_storage(
+    transport: config::TransportOptions,
+    directory: Option<PathBuf>,
+    config_path: &Path,
+    offline: bool,
+) -> Result<(), Box<dyn Error>> {
+    if offline {
+        println!(
+            "storage: skipped (--offline; {})",
+            transport.summary(directory.as_deref())
+        );
+        return Ok(());
+    }
+    let summary = transport.summary(directory.as_deref());
+    let storage = transport
+        .build(directory, Some(config_path))
+        .await
+        .map_err(|error| format!("storage access ({summary}): {error}"))?;
+    storage
+        .verify()
+        .await
+        .map_err(|error| format!("storage access ({summary}): {error}"))?;
+    println!("storage: ok ({summary})");
+    Ok(())
 }
 
 fn open_monitor(path: &Path, tui: bool) -> io::Result<Monitor> {

@@ -159,7 +159,13 @@ impl Connection {
     }
 
     pub(crate) fn failed(&self) {
-        self.update(|info| info.status = "Failed");
+        self.update(|info| {
+            // A tunnel that was already open has transferred application data;
+            // a later reset or timeout closes it rather than failing the setup.
+            if info.status != "Open" {
+                info.status = "Failed";
+            }
+        });
     }
 
     pub(crate) fn record(&self, bytes: usize) {

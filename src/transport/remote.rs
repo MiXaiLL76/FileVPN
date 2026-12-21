@@ -26,6 +26,41 @@ impl Remote {
             .map(|_| ())
     }
 
+    pub(super) async fn verify(&self) -> io::Result<()> {
+        self.validate().await?;
+        let session = SessionId(Uuid::new_v4());
+        let prefix = session_prefix(session);
+        let key = format!("{prefix}to-server-0");
+        let payload = b"filevpn check";
+
+        let probe = async {
+            self.prepare(session).await?;
+            self.put(&key, payload.to_vec()).await?;
+            if !self.exists(&key).await? || self.get(&key).await?.as_deref() != Some(payload) {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "storage probe could not read back the expected data",
+                ));
+            }
+            Ok(())
+        }
+        .await;
+
+        // A failed request may have succeeded on the server. Still attempt cleanup.
+        let deleted = self.delete(&key).await;
+        let cleanup = match self {
+            Self::S3(_) => deleted,
+            Self::WebDav(storage) => deleted.and(storage.delete(&prefix).await),
+        };
+        match (probe, cleanup) {
+            (Err(error), Err(cleanup)) => Err(io::Error::new(
+                error.kind(),
+                format!("{error}; storage probe cleanup failed: {cleanup}"),
+            )),
+            (result, cleanup) => result.and(cleanup),
+        }
+    }
+
     pub(super) async fn prepare(&self, session: SessionId) -> io::Result<()> {
         match self {
             Self::S3(_) => Ok(()),
@@ -292,6 +327,13 @@ pub(super) fn http_error(operation: &str, status: u16) -> io::Error {
         _ => io::ErrorKind::Other,
     };
     io::Error::new(kind, format!("{operation} returned HTTP {status}"))
+}
+
+pub(super) fn webdav_endpoint_url(value: &str) -> io::Result<Url> {
+    match value.strip_prefix("davs://") {
+        Some(address) => endpoint_url(&format!("https://{address}")),
+        None => endpoint_url(value),
+    }
 }
 
 pub(super) fn endpoint_url(value: &str) -> io::Result<Url> {

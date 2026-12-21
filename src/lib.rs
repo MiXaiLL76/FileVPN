@@ -6,5 +6,6 @@ pub mod routing;
 mod session;
 mod transport;
 pub mod tunnel;
+mod upstream_proxy;
 
 pub use transport::Storage;

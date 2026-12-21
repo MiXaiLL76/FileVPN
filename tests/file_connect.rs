@@ -349,3 +349,54 @@ async fn check_echo(mut socket: TcpStream, payload: &[u8]) -> io::Result<()> {
     assert_eq!(response, payload);
     Ok(())
 }
+
+#[tokio::test]
+async fn absolute_form_http_forwards_get_and_post_over_the_shared_folder() -> io::Result<()> {
+    timeout(Duration::from_secs(10), async {
+        let directory = TestDirectory(std::env::temp_dir().join(Uuid::new_v4().to_string()));
+        let origin = TcpListener::bind("127.0.0.1:0").await?;
+        let target = origin.local_addr()?;
+        let listener = TcpListener::bind("127.0.0.1:0").await?;
+        let proxy = listener.local_addr()?;
+        let client_id = ClientId(Uuid::new_v4());
+        let server = tunnel::server(&directory.0, client_id, target);
+        let client = tunnel::client(&directory.0, listener, client_id);
+
+        let origin = async {
+            for (method, body) in [("GET", ""), ("POST", "ocsp")] {
+                let (mut socket, _) = origin.accept().await?;
+                let mut request = String::new();
+                socket.read_to_string(&mut request).await?;
+                assert!(request.starts_with(&format!(
+                    "{method} /pki?issuer=1 HTTP/1.1\r\nHost: {target}\r\nConnection: close\r\n"
+                )));
+                assert!(!request.contains("Proxy-Authorization"));
+                assert!(!request.contains("unexpected.example"));
+                assert_eq!(request.split_once("\r\n\r\n").unwrap().1, body);
+                socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\nConnection: close\r\n\r\npki").await?;
+                socket.shutdown().await?;
+            }
+            Ok(())
+        };
+        let app = async {
+            for (method, body) in [("GET", ""), ("POST", "ocsp")] {
+                let mut socket = TcpStream::connect(proxy).await?;
+                socket.write_all(format!(
+                    "{method} http://{target}/pki?issuer=1 HTTP/1.1\r\nHost: unexpected.example\r\nProxy-Authorization: Basic test\r\nContent-Length: {}\r\n\r\n{body}",
+                    body.len()
+                ).as_bytes()).await?;
+                let mut response = String::new();
+                socket.read_to_string(&mut response).await?;
+                assert!(response.starts_with("HTTP/1.1 200 OK\r\n"));
+                assert!(response.ends_with("\r\n\r\npki"));
+            }
+            Ok(())
+        };
+        tokio::select! {
+            result = server => result,
+            result = client => result,
+            result = async { tokio::try_join!(origin, app).map(|_| ()) } => result,
+        }
+    })
+    .await?
+}

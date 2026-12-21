@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
+use hyper_util::client::proxy::matcher::Matcher;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::task::JoinSet;
@@ -17,6 +18,8 @@ use crate::protocol::{ClientId, Direction, MAX_DATA_LEN, Message, SessionId, Str
 use crate::proxy::{Proxy, Reply};
 use crate::routing::{Destination, TunnelRule};
 use crate::transport::{MessageSink, MessageSource, Storage, TransportSlot};
+
+use crate::upstream_proxy::{self, DestinationStream};
 
 const STREAM: StreamId = StreamId(1);
 const CONNECTION_LIMIT: usize = 32;
@@ -98,6 +101,26 @@ pub async fn serve_monitored_with_idle_timeout(
     monitor: Monitor,
     idle_timeout: Duration,
 ) -> io::Result<()> {
+    serve_monitored_with_proxy(
+        storage,
+        allowed_clients,
+        allowed_targets,
+        monitor,
+        idle_timeout,
+        false,
+    )
+    .await
+}
+
+pub async fn serve_monitored_with_proxy(
+    storage: Storage,
+    allowed_clients: &[ClientId],
+    allowed_targets: Option<&[SocketAddr]>,
+    monitor: Monitor,
+    idle_timeout: Duration,
+    use_system_proxy: bool,
+) -> io::Result<()> {
+    let proxy = use_system_proxy.then(|| Arc::new(Matcher::from_env()));
     storage.initialize().await?;
     let target_policy = match allowed_targets {
         Some(targets) => format!("{targets:?}"),
@@ -129,6 +152,7 @@ pub async fn serve_monitored_with_idle_timeout(
         let storage = storage.clone();
         let allowed_clients = Arc::clone(&allowed_clients);
         let allowed_targets = allowed_targets.clone();
+        let proxy = proxy.clone();
         let monitor = monitor.clone();
         sessions.spawn(async move {
             let connection = monitor.connection("FileVPN/TCP");
@@ -137,7 +161,7 @@ pub async fn serve_monitored_with_idle_timeout(
                 &storage,
                 session,
                 &allowed_clients,
-                allowed_targets.as_deref(),
+                (allowed_targets.as_deref(), proxy.as_deref()),
                 &monitor,
                 &connection,
                 idle_timeout,
@@ -323,7 +347,7 @@ async fn proxy_connection(
     monitor: &Monitor,
     idle_timeout: Duration,
 ) -> io::Result<()> {
-    let destination = match timeout(CONNECT_TIMEOUT, proxy.request(&mut socket)).await {
+    let (destination, forward) = match timeout(CONNECT_TIMEOUT, proxy.request(&mut socket)).await {
         Ok(Ok(Some(target))) => target,
         Ok(Ok(None)) => return Ok(()),
         result => {
@@ -339,6 +363,7 @@ async fn proxy_connection(
         }
     };
     let connection = monitor.connection(match proxy {
+        Proxy::Http if forward.is_some() => "HTTP forward",
         Proxy::Http => "HTTP CONNECT",
         Proxy::Socks5 => "SOCKS5 CONNECT",
         Proxy::Forward(_) => "TCP forward",
@@ -382,7 +407,7 @@ async fn proxy_connection(
                 return Err(error);
             }
         };
-        reply_to(proxy, &mut socket, Reply::Connected).await?;
+        let mut socket = open_client_stream(proxy, socket, forward).await?;
         connection.connected();
         let result = tokio::io::copy_bidirectional(
             &mut MeteredSocket(&mut socket, &connection),
@@ -428,7 +453,7 @@ async fn proxy_connection(
                     session.0
                 );
                 let result = async {
-                    reply_to(proxy, &mut socket, Reply::Connected).await?;
+                    let socket = open_client_stream(proxy, socket, forward).await?;
                     connection.connected();
                     relay(socket, incoming, outgoing, Some(&connection), idle_timeout).await
                 }
@@ -455,6 +480,20 @@ async fn proxy_connection(
     reply_to(proxy, &mut socket, Reply::Unreachable).await
 }
 
+async fn open_client_stream(
+    proxy: Proxy,
+    mut socket: TcpStream,
+    forward: Option<crate::proxy::ForwardRequest>,
+) -> io::Result<Box<dyn DestinationStream>> {
+    if let Some(forward) = forward {
+        let (read, write) = socket.into_split();
+        let request = std::io::Cursor::new(forward.head).chain(read.take(forward.content_length));
+        return Ok(Box::new(tokio::io::join(request, write)));
+    }
+    reply_to(proxy, &mut socket, Reply::Connected).await?;
+    Ok(Box::new(socket))
+}
+
 async fn cleanup(storage: &Storage, session: SessionId, monitor: &Monitor) {
     if let Err(error) = storage.cleanup(session).await
         && error.kind() != io::ErrorKind::NotFound
@@ -467,7 +506,7 @@ async fn serve_session(
     storage: &Storage,
     session: SessionId,
     allowed_clients: &[ClientId],
-    allowed_targets: Option<&[SocketAddr]>,
+    (allowed_targets, proxy): (Option<&[SocketAddr]>, Option<&Matcher>),
     monitor: &Monitor,
     connection: &Connection,
     idle_timeout: Duration,
@@ -505,44 +544,9 @@ async fn serve_session(
         }
     };
     connection.destination(&target);
-    let mut addresses = match timeout(CONNECT_TIMEOUT, target.route(&[]))
-        .await
-        .map_err(io::Error::from)
-        .and_then(|result| result)
-    {
-        Ok((_, addresses)) => addresses,
+    let socket = match connect_destination(&target, allowed_targets, proxy).await {
+        Ok(socket) => socket,
         Err(error) => {
-            log!(
-                monitor,
-                "filevpn: server session {} could not resolve {target:?}: {error}",
-                session.0
-            );
-            return reject(&mut outgoing).await;
-        }
-    };
-    if let Some(allowed_targets) = allowed_targets {
-        addresses.retain(|address| allowed_targets.contains(address));
-    }
-    if addresses.is_empty() {
-        log!(
-            monitor,
-            "filevpn: server session {} denied target {target:?}",
-            session.0
-        );
-        return reject(&mut outgoing).await;
-    }
-    log!(
-        monitor,
-        "filevpn: server session {} connecting to {target:?} via {addresses:?}",
-        session.0
-    );
-    let socket = match timeout(CONNECT_TIMEOUT, TcpStream::connect(addresses.as_slice())).await {
-        Ok(Ok(socket)) => socket,
-        result => {
-            let error = result
-                .map_err(io::Error::from)
-                .and_then(|result| result)
-                .unwrap_err();
             log!(
                 monitor,
                 "filevpn: server session {} could not connect to {target:?}: {error}",
@@ -559,6 +563,53 @@ async fn serve_session(
     outgoing.send(Message::OpenResult(true)).await?;
     connection.connected();
     relay(socket, incoming, outgoing, Some(connection), idle_timeout).await
+}
+
+async fn connect_destination(
+    target: &Destination,
+    allowed_targets: Option<&[SocketAddr]>,
+    matcher: Option<&Matcher>,
+) -> io::Result<Box<dyn DestinationStream>> {
+    let proxy = matcher
+        .map(|matcher| upstream_proxy::intercept(matcher, target))
+        .transpose()?
+        .flatten();
+    let addresses = if allowed_targets.is_some() || proxy.is_none() {
+        let (_, mut addresses) = timeout(CONNECT_TIMEOUT, target.route(&[])).await??;
+        if let Some(allowed_targets) = allowed_targets {
+            addresses.retain(|address| allowed_targets.contains(address));
+        }
+        if addresses.is_empty() {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "target denied",
+            ));
+        }
+        addresses
+    } else {
+        Vec::new()
+    };
+
+    timeout(CONNECT_TIMEOUT, async {
+        if let Some(proxy) = proxy {
+            // Pin restricted targets to an approved IP so the proxy cannot re-resolve them.
+            let mut last_error = None;
+            let authorities = if allowed_targets.is_some() {
+                addresses.iter().map(ToString::to_string).collect()
+            } else {
+                vec![target.to_string()]
+            };
+            for authority in authorities {
+                match upstream_proxy::connect(&proxy, authority).await {
+                    Ok(stream) => return Ok(stream),
+                    Err(error) => last_error = Some(error),
+                }
+            }
+            return Err(last_error.expect("at least one proxy authority"));
+        }
+        Ok(Box::new(TcpStream::connect(addresses.as_slice()).await?) as Box<dyn DestinationStream>)
+    })
+    .await?
 }
 
 async fn reject(outgoing: &mut impl MessageSink) -> io::Result<()> {
@@ -588,13 +639,13 @@ async fn open_tunnel(
 }
 
 async fn relay(
-    mut socket: TcpStream,
+    socket: impl DestinationStream,
     mut incoming: impl MessageSource,
     mut outgoing: impl MessageSink,
     connection: Option<&Connection>,
     idle_timeout: Duration,
 ) -> io::Result<()> {
-    let (mut read, mut write) = socket.split();
+    let (mut read, mut write) = tokio::io::split(socket);
     let last_activity = Mutex::new(Instant::now());
     let upload = async {
         let mut buffer = vec![0; MAX_DATA_LEN];
@@ -648,9 +699,9 @@ async fn relay(
     }
 }
 
-struct MeteredSocket<'a>(&'a mut TcpStream, &'a Connection);
+struct MeteredSocket<'a, T>(&'a mut T, &'a Connection);
 
-impl AsyncRead for MeteredSocket<'_> {
+impl<T: AsyncRead + Unpin> AsyncRead for MeteredSocket<'_, T> {
     fn poll_read(
         mut self: Pin<&mut Self>,
         cx: &mut Context<'_>,
@@ -660,7 +711,7 @@ impl AsyncRead for MeteredSocket<'_> {
     }
 }
 
-impl AsyncWrite for MeteredSocket<'_> {
+impl<T: AsyncWrite + Unpin> AsyncWrite for MeteredSocket<'_, T> {
     fn poll_write(
         mut self: Pin<&mut Self>,
         cx: &mut Context<'_>,
@@ -709,6 +760,40 @@ mod tests {
     use crate::protocol::Frame;
     use crate::transport::MemoryTransport;
     use tokio::sync::mpsc;
+
+    #[tokio::test]
+    async fn upstream_connect_preserves_early_bytes_and_pins_allowed_ip() -> io::Result<()> {
+        timeout(CONNECT_TIMEOUT, async {
+            let listener = TcpListener::bind("127.0.0.1:0").await?;
+            let matcher = Matcher::builder()
+                .http(format!("http://{}", listener.local_addr()?))
+                .build();
+            let target = Destination::new("localhost", 9000)?;
+            let allowed = ["127.0.0.1:9000".parse().unwrap()];
+            let proxy = async {
+                let (mut socket, _) = listener.accept().await?;
+                let mut request = Vec::new();
+                while !request.ends_with(b"\r\n\r\n") {
+                    request.push(socket.read_u8().await?);
+                }
+                assert!(request.starts_with(b"CONNECT 127.0.0.1:9000 HTTP/1.1\r\n"));
+                socket
+                    .write_all(b"HTTP/1.1 200 Connection Established\r\n\r\nhello")
+                    .await
+            };
+            let client = async {
+                let mut stream =
+                    connect_destination(&target, Some(&allowed), Some(&matcher)).await?;
+                let mut greeting = [0; 5];
+                stream.read_exact(&mut greeting).await?;
+                assert_eq!(&greeting, b"hello");
+                Ok(())
+            };
+            tokio::try_join!(proxy, client)?;
+            Ok(())
+        })
+        .await?
+    }
 
     #[tokio::test]
     async fn wildcard_sends_hostname_to_server_without_client_dns() -> io::Result<()> {

@@ -6,7 +6,7 @@ Use `filevpn check` before starting an endpoint and after changing the transport
 
 ## Run the check
 
-The role is inferred from the file: client-only fields such as `listen` or `tunnel_targets` select the client check; `client_ids`, `allow_targets`, or `allow_all_targets` select the server check.
+The role is inferred from the file: client-only fields such as `listen` or `tunnel_targets` select the client check; `client_ids`, `allow_targets`, `allow_all_targets`, or `use_system_proxy` select the server check.
 
 <div class="fv-tabs">
 <div class="fv-tab-labels" role="tablist" aria-label="Command platform">

@@ -366,6 +366,9 @@ pub(crate) struct ServerOptions {
     /// Allow configured clients to connect to any TCP destination
     #[arg(long, conflicts_with = "allow_target")]
     allow_all_targets: bool,
+    /// Route server destination connections using HTTP_PROXY, HTTPS_PROXY and NO_PROXY
+    #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true")]
+    use_system_proxy: Option<bool>,
     /// Close an idle tunnel after this many seconds [default: 300]
     #[arg(long)]
     pub(crate) idle_timeout_secs: Option<u64>,
@@ -415,6 +418,10 @@ impl ServerOptions {
             client_ids,
             allow_targets,
             allow_all_targets,
+            use_system_proxy: self
+                .use_system_proxy
+                .or(file.use_system_proxy)
+                .unwrap_or_default(),
         })
     }
 }
@@ -427,6 +434,7 @@ pub(crate) struct ServerSettings {
     pub(crate) client_ids: Vec<Uuid>,
     pub(crate) allow_targets: Vec<SocketAddr>,
     pub(crate) allow_all_targets: bool,
+    pub(crate) use_system_proxy: bool,
     pub(crate) idle_timeout: std::time::Duration,
 }
 
@@ -448,7 +456,7 @@ pub(crate) struct ClientOptions {
     terminal: TerminalMode,
     #[arg(long)]
     pub(crate) client_id: Option<Uuid>,
-    /// Local HTTP CONNECT listener [default: 127.0.0.1:8080]
+    /// Local HTTP proxy listener [default: 127.0.0.1:8080]
     #[arg(long)]
     pub(crate) listen: Option<SocketAddr>,
     /// Optional local SOCKS5 listener
@@ -674,7 +682,7 @@ pub(crate) fn detect_role(path: &Path) -> Result<ConfigRole, Box<dyn Error>> {
     let has_server = keys.iter().any(|key| {
         matches!(
             key.as_str(),
-            "allow_targets" | "allow_all_targets" | "client_ids"
+            "allow_targets" | "allow_all_targets" | "client_ids" | "use_system_proxy"
         )
     });
     let has_client = keys.iter().any(|key| {

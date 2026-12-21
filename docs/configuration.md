@@ -69,16 +69,21 @@ Replace the sample destination and names with your own. The server resolves tunn
 | `client_ids`        | List of UUID strings     | Allowed clients. At least one UUID is required. The server also accepts a single `client_id`.  |
 | `allow_targets`     | List of socket addresses | Exact IP and port pairs the server can dial. Use `"[2001:db8::10]:443"` for IPv6.              |
 | `allow_all_targets` | Boolean                  | Defaults to `false`. Set to `true` in place of `allow_targets` to allow every destination.     |
+| `use_system_proxy` | Boolean | Defaults to `false`. Enables outbound HTTP CONNECT using the server process environment. CLI override: `--use-system-proxy` or `--use-system-proxy=false`. |
 | `directory`         | Path string              | Required for file storage.                                                                     |
 | `transport`         | Mapping                  | Backend settings shared by client and server. Defaults to file storage.                        |
 | `idle_timeout_secs` | Integer                  | Close a tunnel after this many seconds without payload in either direction. Defaults to `300`. |
+
+With `use_system_proxy: true`, the server reads `HTTPS_PROXY` for destination port 443 and `HTTP_PROXY` for other ports. `ALL_PROXY` supplies a fallback. The destination protocol is opaque to the server, so port 443 is the convention for choosing the HTTPS proxy. Either variable can point to an `http://` or `https://` proxy that supports CONNECT to the requested port. The proxy URL may include Basic authentication credentials. Keep those credentials in the server process environment.
+
+`NO_PROXY` is a comma-separated list of destination hostnames, domain suffixes, IPs, or CIDRs. Matching entries and destinations without a configured proxy connect directly. CIDRs apply to IP destinations. A configured proxy that fails causes the tunnel to fail. With `allow_targets`, the server resolves names locally and sends only approved IP:port pairs to the proxy. With `allow_all_targets`, the proxy can resolve tunneled hostnames itself. These settings route destination connections from the server. On Windows, set the environment variables for the server process independently of `netsh winhttp`.
 
 ## Client fields
 
 | YAML key            | Type            | Behavior                                                                                                                    |
 | ------------------- | --------------- | --------------------------------------------------------------------------------------------------------------------------- |
 | `client_id`         | UUID string     | Must be authorized on the server. If omitted, the client generates a UUID and saves it to the YAML file.                    |
-| `listen`            | Socket address  | HTTP CONNECT loopback listener. Defaults to `127.0.0.1:8080`.                                                               |
+| `listen`            | Socket address  | HTTP proxy loopback listener (CONNECT and absolute-form HTTP requests). Defaults to `127.0.0.1:8080`.                                                               |
 | `socks5_listen`     | Socket address  | Optional SOCKS5 CONNECT loopback listener.                                                                                  |
 | `tunnel_targets`    | List of strings | DNS names, DNS wildcards, IP addresses, or CIDRs selected for tunneling.                                                    |
 | `forward`           | Mapping         | Optional fixed TCP forward with a loopback `listen` address and a destination `target` IP and port. Always uses the tunnel. |

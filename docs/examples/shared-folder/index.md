@@ -1,6 +1,6 @@
 # HTTP CONNECT through a shared folder
 
-Run the FileVPN client on the host and the server in a VPN-connected VM. The client listens on `127.0.0.1:8181` and sends connections matching `tunnel_targets` through the shared folder. For hostname matches, the server resolves the name using the VM's DNS and opens the TCP connection. The client opens all other proxied connections directly from the host.
+Run the FileVPN client on the host and the server in a VPN-connected VM. The client listens on `127.0.0.1:8181` and sends connections matching `tunnel_targets` through the shared folder. For hostname matches, the server opens the destination connection from the VM, either directly or through its configured proxy. The client opens all other proxied connections directly from the host.
 
 ## Set up the shared folder
 
@@ -24,6 +24,19 @@ Open a terminal in the shared folder on each machine. For example, the path migh
 
 On Linux and macOS, use `./filevpn` with the same arguments.
 
+## Set the VM's outbound proxy
+
+For an optional upstream proxy on the VM, add `use_system_proxy: true` to [server.yaml](server.yaml) and set these variables before starting the server:
+
+```powershell
+$env:HTTP_PROXY = 'http://proxy.example.com:3128'
+$env:HTTPS_PROXY = 'http://proxy.example.com:3128'
+$env:NO_PROXY = 'localhost,127.0.0.1,.internal.example.com,10.0.0.0/8'
+.\filevpn.exe server --config server.yaml
+```
+
+A tunneled connection to port 443 uses `HTTPS_PROXY` and other tunneled ports use `HTTP_PROXY`. Destinations listed in `NO_PROXY` connect directly from the VM. The upstream proxy must permit HTTP CONNECT to the target port.
+
 ## Test from the host
 
 Replace the example hostname with a service the VM can reach:
@@ -32,9 +45,28 @@ Replace the example hostname with a service the VM can reach:
 curl.exe -v --proxy http://127.0.0.1:8181 https://app.ai.example.com/
 ```
 
-`200 Connection Established` confirms that the VM opened a TCP connection. The server log shows the requested hostname and the address resolved by the VM. If the application redirects to a sign-in service, check that its hostname also appears in the server log.
+`200 Connection Established` confirms that the VM opened a TCP connection. The server log shows the requested destination. If the application redirects to a sign-in service, check that its hostname also appears in the server log.
 
 To check direct routing, repeat the request with a public HTTPS site outside `tunnel_targets`. The client should reach it from the host while the FileVPN server in the VM is stopped.
+
+## Fetch Windows CRLs and OCSP responses through the client
+
+Add the exact CRL and OCSP hostnames from your certificates to the client's `tunnel_targets` and restart the client. The HTTP proxy listener accepts absolute-form HTTP requests for CRL downloads and OCSP, including POST requests with a Content-Length body. HTTPS connections continue to use CONNECT.
+
+On the Windows client machine, first verify an actual CRL URL without `--proxytunnel`:
+
+```powershell
+curl.exe --noproxy "" --fail --proxy http://127.0.0.1:8181 http://pki.example.com/CertData/issuing-ca.crl --output issuing-ca.crl
+```
+
+To direct WinHTTP traffic to that listener, run these commands from an elevated PowerShell. Use your actual intranet bypass list:
+
+```powershell
+netsh winhttp set proxy proxy-server="127.0.0.1:8181" bypass-list="*.hq.root.ad;127.0.0.1;localhost"
+netsh winhttp show proxy
+```
+
+Then retry the original HTTPS request with certificate revocation checking enabled.
 
 ## Transfer a large file
 

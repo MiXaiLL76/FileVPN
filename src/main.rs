@@ -111,12 +111,13 @@ async fn run(cli: Cli) -> Result<(), Box<dyn Error>> {
                 .await?;
             let targets = (!config.allow_all_targets).then_some(config.allow_targets.as_slice());
             let title = format!("SERVER  ·  {} authorized clients", clients.len());
-            let service = tunnel::serve_monitored_with_idle_timeout(
+            let service = tunnel::serve_monitored_with_proxy(
                 storage,
                 &clients,
                 targets,
                 monitor.clone(),
                 config.idle_timeout,
+                config.use_system_proxy,
             );
             run_endpoint(tui, &title, &monitor, service).await
         }

@@ -1,6 +1,6 @@
 [package]
 name = "filevpn"
-version = "0.1.0"
+version = "0.2.0"
 description = "Storage-backed TCP tunneling over shared directories, S3, and WebDAV"
 edition = "2024"
 

@@ -64,25 +64,27 @@ Replace the sample destination and names with your own. The server resolves tunn
 
 ## Server fields
 
-| YAML key            | Type                     | Behavior                                                                                      |
-| ------------------- | ------------------------ | --------------------------------------------------------------------------------------------- |
-| `client_ids`        | List of UUID strings     | Allowed clients. At least one UUID is required. The server also accepts a single `client_id`. |
-| `allow_targets`     | List of socket addresses | Exact IP and port pairs the server can dial. Use `"[2001:db8::10]:443"` for IPv6.             |
-| `allow_all_targets` | Boolean                  | Defaults to `false`. Set to `true` in place of `allow_targets` to allow every destination.    |
-| `directory`         | Path string              | Required for file storage.                                                                    |
-| `transport`         | Mapping                  | Backend settings shared by client and server. Defaults to file storage.                       |
+| YAML key            | Type                     | Behavior                                                                                       |
+| ------------------- | ------------------------ | ---------------------------------------------------------------------------------------------- |
+| `client_ids`        | List of UUID strings     | Allowed clients. At least one UUID is required. The server also accepts a single `client_id`.  |
+| `allow_targets`     | List of socket addresses | Exact IP and port pairs the server can dial. Use `"[2001:db8::10]:443"` for IPv6.              |
+| `allow_all_targets` | Boolean                  | Defaults to `false`. Set to `true` in place of `allow_targets` to allow every destination.     |
+| `directory`         | Path string              | Required for file storage.                                                                     |
+| `transport`         | Mapping                  | Backend settings shared by client and server. Defaults to file storage.                        |
+| `idle_timeout_secs` | Integer                  | Close a tunnel after this many seconds without payload in either direction. Defaults to `300`. |
 
 ## Client fields
 
-| YAML key         | Type            | Behavior                                                                                                                    |
-| ---------------- | --------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `client_id`      | UUID string     | Must be authorized on the server. If omitted, the client generates a UUID and saves it to the YAML file.                    |
-| `listen`         | Socket address  | HTTP CONNECT loopback listener. Defaults to `127.0.0.1:8080`.                                                               |
-| `socks5_listen`  | Socket address  | Optional SOCKS5 CONNECT loopback listener.                                                                                  |
-| `tunnel_targets` | List of strings | DNS names, DNS wildcards, IP addresses, or CIDRs selected for tunneling.                                                    |
-| `forward`        | Mapping         | Optional fixed TCP forward with a loopback `listen` address and a destination `target` IP and port. Always uses the tunnel. |
-| `directory`      | Path string     | Required for file storage.                                                                                                  |
-| `transport`      | Mapping         | Backend settings shared by client and server. Defaults to file storage.                                                     |
+| YAML key            | Type            | Behavior                                                                                                                    |
+| ------------------- | --------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `client_id`         | UUID string     | Must be authorized on the server. If omitted, the client generates a UUID and saves it to the YAML file.                    |
+| `listen`            | Socket address  | HTTP CONNECT loopback listener. Defaults to `127.0.0.1:8080`.                                                               |
+| `socks5_listen`     | Socket address  | Optional SOCKS5 CONNECT loopback listener.                                                                                  |
+| `tunnel_targets`    | List of strings | DNS names, DNS wildcards, IP addresses, or CIDRs selected for tunneling.                                                    |
+| `forward`           | Mapping         | Optional fixed TCP forward with a loopback `listen` address and a destination `target` IP and port. Always uses the tunnel. |
+| `directory`         | Path string     | Required for file storage.                                                                                                  |
+| `transport`         | Mapping         | Backend settings shared by client and server. Defaults to file storage.                                                     |
+| `idle_timeout_secs` | Integer         | Close a tunnel after this many seconds without payload in either direction. Defaults to `300`.                              |
 
 ### Routing and DNS
 

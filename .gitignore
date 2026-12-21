@@ -14,3 +14,4 @@ Thumbs.db
 /config/*.local.toml
 /config/*.local.yaml
 /config/*.local.yml
+opencode.jsonc

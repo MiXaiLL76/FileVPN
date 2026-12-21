@@ -108,10 +108,56 @@ impl Storage {
         Ok(Self(Backend::Remote(Arc::new(Remote::WebDav(dav)))))
     }
 
-    pub(crate) async fn initialize(&self) -> io::Result<()> {
+    pub async fn initialize(&self) -> io::Result<()> {
         match &self.0 {
             Backend::File(root) => tokio::fs::create_dir_all(root.as_ref()).await,
             Backend::Remote(storage) => storage.validate().await,
+        }
+    }
+
+    /// Validate a custom endpoint without contacting storage.
+    pub fn validate_endpoint(endpoint: &str, webdav: bool) -> io::Result<()> {
+        if webdav {
+            remote::webdav_endpoint_url(endpoint)?;
+        } else {
+            remote::endpoint_url(endpoint)?;
+        }
+        Ok(())
+    }
+
+    /// Verify storage access by writing and removing a temporary object.
+    pub async fn verify(&self) -> io::Result<()> {
+        match &self.0 {
+            Backend::File(root) => {
+                let metadata = tokio::fs::metadata(root.as_ref()).await.map_err(|error| {
+                    io::Error::new(
+                        error.kind(),
+                        format!("shared directory {}: {error}", root.display()),
+                    )
+                })?;
+                if !metadata.is_dir() {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        format!("{} is not a directory", root.display()),
+                    ));
+                }
+                let mut entries = tokio::fs::read_dir(root.as_ref()).await?;
+                entries.next_entry().await?;
+                drop(entries);
+
+                let id = uuid::Uuid::new_v4();
+                let temporary = root.join(format!(".filevpn-check-{id}.tmp"));
+                let published = root.join(format!(".filevpn-check-{id}"));
+                tokio::fs::write(&temporary, b"filevpn check").await?;
+                match tokio::fs::rename(&temporary, &published).await {
+                    Ok(()) => tokio::fs::remove_file(&published).await,
+                    Err(error) => {
+                        let _ = tokio::fs::remove_file(&temporary).await;
+                        Err(error)
+                    }
+                }
+            }
+            Backend::Remote(storage) => storage.verify().await,
         }
     }
 
@@ -140,7 +186,7 @@ impl Storage {
 
     pub(crate) async fn cleanup(&self, session: SessionId) -> io::Result<()> {
         match &self.0 {
-            Backend::File(root) => tokio::fs::remove_dir_all(session_path(root, session)).await,
+            Backend::File(root) => file::cleanup(root, session).await,
             Backend::Remote(storage) => storage.cleanup(session).await,
         }
     }

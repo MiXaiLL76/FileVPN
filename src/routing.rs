@@ -46,6 +46,17 @@ impl TunnelRule {
     }
 }
 
+impl std::fmt::Display for TunnelRule {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Ip(ip) => ip.fmt(out),
+            Self::Network(network) => network.fmt(out),
+            Self::Name(name) => out.write_str(name),
+            Self::Subdomain(suffix) => write!(out, "*.{suffix}"),
+        }
+    }
+}
+
 #[derive(Debug)]
 pub(crate) enum Destination {
     Ip(SocketAddr),

@@ -9,7 +9,7 @@ use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::task::JoinSet;
-use tokio::time::{Instant, sleep_until, timeout};
+use tokio::time::{Instant, sleep, timeout};
 use uuid::Uuid;
 
 use crate::monitor::{Connection, Monitor};
@@ -22,6 +22,8 @@ const STREAM: StreamId = StreamId(1);
 const CONNECTION_LIMIT: usize = 32;
 const STREAM_TIMEOUT: Duration = Duration::from_secs(30);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+/// Default idle timeout for a relayed tunnel before it is closed gracefully.
+pub const DEFAULT_IDLE_TIMEOUT_SECS: u64 = 300;
 
 macro_rules! log {
     ($monitor:expr, $($arg:tt)*) => { $monitor.log(format_args!($($arg)*)) };
@@ -79,6 +81,23 @@ pub async fn serve_monitored(
     allowed_targets: Option<&[SocketAddr]>,
     monitor: Monitor,
 ) -> io::Result<()> {
+    serve_monitored_with_idle_timeout(
+        storage,
+        allowed_clients,
+        allowed_targets,
+        monitor,
+        Duration::from_secs(DEFAULT_IDLE_TIMEOUT_SECS),
+    )
+    .await
+}
+
+pub async fn serve_monitored_with_idle_timeout(
+    storage: Storage,
+    allowed_clients: &[ClientId],
+    allowed_targets: Option<&[SocketAddr]>,
+    monitor: Monitor,
+    idle_timeout: Duration,
+) -> io::Result<()> {
     storage.initialize().await?;
     let target_policy = match allowed_targets {
         Some(targets) => format!("{targets:?}"),
@@ -121,10 +140,18 @@ pub async fn serve_monitored(
                 allowed_targets.as_deref(),
                 &monitor,
                 &connection,
+                idle_timeout,
             )
             .await
             {
                 Ok(()) => log!(monitor, "filevpn: server session {} closed", session.0),
+                Err(error) if is_normal_close(&error) => {
+                    log!(
+                        monitor,
+                        "filevpn: server session {} closed: {error}",
+                        session.0
+                    );
+                }
                 Err(error) => {
                     connection.failed();
                     log!(
@@ -192,6 +219,30 @@ pub async fn proxy_monitored(
     rules: Vec<TunnelRule>,
     monitor: Monitor,
 ) -> io::Result<()> {
+    proxy_monitored_with_idle_timeout(
+        storage,
+        http,
+        socks,
+        forward,
+        client_id,
+        rules,
+        monitor,
+        Duration::from_secs(DEFAULT_IDLE_TIMEOUT_SECS),
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn proxy_monitored_with_idle_timeout(
+    storage: Storage,
+    http: TcpListener,
+    socks: Option<TcpListener>,
+    forward: Option<(TcpListener, SocketAddr)>,
+    client_id: ClientId,
+    rules: Vec<TunnelRule>,
+    monitor: Monitor,
+    idle_timeout: Duration,
+) -> io::Result<()> {
     let socks_address = socks.as_ref().map(TcpListener::local_addr).transpose()?;
     let forward_address = forward
         .as_ref()
@@ -235,6 +286,9 @@ pub async fn proxy_monitored(
             }
             result = connections.join_next(), if !connections.is_empty() => {
                 match result {
+                    Some(Ok(Err(error))) if is_normal_close(&error) => {
+                        log!(monitor, "filevpn: proxy session closed: {error}")
+                    }
                     Some(Ok(Err(error))) => log!(monitor, "filevpn: proxy session ended: {error}"),
                     Some(Err(error)) => log!(monitor, "filevpn: proxy task failed: {error}"),
                     _ => {}
@@ -246,7 +300,16 @@ pub async fn proxy_monitored(
         let rules = Arc::clone(&rules);
         let monitor = monitor.clone();
         connections.spawn(async move {
-            proxy_connection(&storage, &rules, client_id, socket, proxy, &monitor).await
+            proxy_connection(
+                &storage,
+                &rules,
+                client_id,
+                socket,
+                proxy,
+                &monitor,
+                idle_timeout,
+            )
+            .await
         });
     }
 }
@@ -258,6 +321,7 @@ async fn proxy_connection(
     mut socket: TcpStream,
     proxy: Proxy,
     monitor: &Monitor,
+    idle_timeout: Duration,
 ) -> io::Result<()> {
     let destination = match timeout(CONNECT_TIMEOUT, proxy.request(&mut socket)).await {
         Ok(Ok(Some(target))) => target,
@@ -366,7 +430,7 @@ async fn proxy_connection(
                 let result = async {
                     reply_to(proxy, &mut socket, Reply::Connected).await?;
                     connection.connected();
-                    relay(socket, incoming, outgoing, Some(&connection)).await
+                    relay(socket, incoming, outgoing, Some(&connection), idle_timeout).await
                 }
                 .await;
                 if result.is_err() {
@@ -406,6 +470,7 @@ async fn serve_session(
     allowed_targets: Option<&[SocketAddr]>,
     monitor: &Monitor,
     connection: &Connection,
+    idle_timeout: Duration,
 ) -> io::Result<()> {
     let mut incoming = storage.slot(session, Direction::ToServer);
     let mut outgoing = storage.slot(session, Direction::ToClient);
@@ -493,7 +558,7 @@ async fn serve_session(
     );
     outgoing.send(Message::OpenResult(true)).await?;
     connection.connected();
-    relay(socket, incoming, outgoing, Some(connection)).await
+    relay(socket, incoming, outgoing, Some(connection), idle_timeout).await
 }
 
 async fn reject(outgoing: &mut impl MessageSink) -> io::Result<()> {
@@ -527,6 +592,7 @@ async fn relay(
     mut incoming: impl MessageSource,
     mut outgoing: impl MessageSink,
     connection: Option<&Connection>,
+    idle_timeout: Duration,
 ) -> io::Result<()> {
     let (mut read, mut write) = socket.split();
     let last_activity = Mutex::new(Instant::now());
@@ -567,14 +633,13 @@ async fn relay(
     };
     let idle = async {
         loop {
-            let deadline = *last_activity.lock().expect("relay activity lock") + STREAM_TIMEOUT;
-            if Instant::now() >= deadline {
-                return Err(io::Error::new(
-                    io::ErrorKind::TimedOut,
-                    "tunnel idle in both directions",
-                ));
+            let elapsed = last_activity.lock().expect("relay activity lock").elapsed();
+            let remaining = idle_timeout.saturating_sub(elapsed);
+            if remaining.is_zero() {
+                return Ok(());
             }
-            sleep_until(deadline).await;
+            // Bound each sleep so even very large configured durations fit in an Instant.
+            sleep(remaining.min(Duration::from_secs(86_400))).await;
         }
     };
     tokio::select! {
@@ -625,6 +690,16 @@ fn unexpected() -> io::Error {
     io::Error::new(
         io::ErrorKind::InvalidData,
         "unexpected message or CONNECT request",
+    )
+}
+
+fn is_normal_close(error: &io::Error) -> bool {
+    matches!(
+        error.kind(),
+        io::ErrorKind::BrokenPipe
+            | io::ErrorKind::ConnectionReset
+            | io::ErrorKind::ConnectionAborted
+            | io::ErrorKind::UnexpectedEof
     )
 }
 
@@ -767,6 +842,8 @@ mod tests {
                     sequence: 0,
                 },
                 None,
+                // Exercise the largest timeout accepted by the CLI.
+                Duration::from_secs(u64::MAX),
             );
             let server_relay = relay(
                 exit_socket,
@@ -783,6 +860,7 @@ mod tests {
                     sequence: 0,
                 },
                 None,
+                Duration::from_secs(DEFAULT_IDLE_TIMEOUT_SECS),
             );
             let payload: Vec<u8> = (0_u8..=250).cycle().take(MAX_DATA_LEN * 12 + 19).collect();
             let application = async {

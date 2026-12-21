@@ -1,0 +1,684 @@
+/* FileVPN documentation theme and custom components. */
+
+:root,
+[data-md-color-scheme="default"] {
+  --md-primary-fg-color: #16324f;
+  --md-primary-fg-color--light: #2a4d70;
+  --md-primary-fg-color--dark: #0f2238;
+  --md-primary-bg-color: #f3f8ff;
+  --md-primary-bg-color--light: #f3f8ffb3;
+  --md-accent-fg-color: #0a7f8a;
+  --md-accent-fg-color--transparent: #0a7f8a1a;
+  --md-typeset-a-color: #0b6d79;
+  --fv-surface: #f4f8fb;
+  --fv-surface-raised: #ffffff;
+  --fv-border: #d3e0ea;
+  --fv-muted: #4b6175;
+  --fv-signal: #0a8f9e;
+  --fv-signal-soft: #dff7f5;
+  --fv-warning: #8a4b00;
+  --fv-warning-bg: #fff4dc;
+  --fv-error: #b3261e;
+  --fv-error-bg: #fdecea;
+  --fv-ok: #126b3f;
+  --fv-ok-bg: #e3f6ea;
+}
+
+[data-md-color-scheme="slate"] {
+  --md-primary-fg-color: #10243c;
+  --md-primary-fg-color--light: #1b3858;
+  --md-primary-fg-color--dark: #081524;
+  --md-primary-bg-color: #f3f8ff;
+  --md-primary-bg-color--light: #f3f8ffb3;
+  --md-accent-fg-color: #5ce1c2;
+  --md-accent-fg-color--transparent: #5ce1c21f;
+  --md-typeset-a-color: #7eead0;
+  --fv-surface: #141c28;
+  --fv-surface-raised: #1b2634;
+  --fv-border: #2d3f55;
+  --fv-muted: #a9bdd0;
+  --fv-signal: #5ce1c2;
+  --fv-signal-soft: #12332f;
+  --fv-warning: #ffd28a;
+  --fv-warning-bg: #3a2a12;
+  --fv-error: #ffb4ab;
+  --fv-error-bg: #3c1714;
+  --fv-ok: #8ee6b4;
+  --fv-ok-bg: #123324;
+}
+
+.md-header__button.md-logo img,
+.md-header__button.md-logo svg {
+  border-radius: 0.25rem;
+}
+
+.md-typeset :focus-visible,
+.fv-generator :focus-visible,
+.fv-chooser :focus-visible + label,
+.fv-generator .fv-choice-row :focus-visible + label {
+  outline: 0.18rem solid var(--fv-signal);
+  outline-offset: 0.15rem;
+}
+
+/* Let documentation content use more of the viewport on wide screens. */
+
+.md-grid {
+  max-width: 82rem;
+}
+
+/* Homepage hero and navigation cards. */
+
+.fv-hero {
+  background:
+    radial-gradient(circle at 85% 15%, color-mix(in srgb, var(--fv-signal) 22%, transparent), transparent 42%),
+    linear-gradient(135deg, #0d1d33 0%, #16324f 55%, #0d2c45 100%);
+  border: 1px solid #2c4d6c;
+  border-radius: 1rem;
+  color: #f3f8ff;
+  margin: 0 0 1.4rem;
+  overflow: hidden;
+  padding: clamp(1.2rem, 4vw, 2.2rem);
+  position: relative;
+}
+
+.fv-hero::after {
+  background-image:
+    linear-gradient(color-mix(in srgb, #85ffce 12%, transparent) 1px, transparent 1px),
+    linear-gradient(90deg, color-mix(in srgb, #85ffce 12%, transparent) 1px, transparent 1px);
+  background-size: 28px 28px;
+  content: "";
+  inset: 0;
+  mask-image: linear-gradient(90deg, transparent 35%, #000 100%);
+  pointer-events: none;
+  position: absolute;
+}
+
+.fv-hero > * {
+  position: relative;
+  z-index: 1;
+}
+
+.fv-hero__brand {
+  align-items: center;
+  column-gap: 0.8rem;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  margin-bottom: 0.5rem;
+}
+
+.fv-hero__brand > p:first-child {
+  grid-row: 1 / span 2;
+  margin: 0;
+}
+
+.fv-hero__brand img {
+  border-radius: 0.55rem;
+  height: 3rem;
+  width: 3rem;
+}
+
+.fv-hero__brand h1 {
+  grid-column: 2;
+}
+
+.fv-hero__brand > p:not(:first-child) {
+  grid-column: 2;
+  margin: 0;
+}
+
+.fv-hero h1,
+.fv-hero h2 {
+  color: #f3f8ff;
+  margin: 0;
+}
+
+.fv-hero p {
+  color: #d7e6f5;
+  font-size: 0.82rem;
+  max-width: 44rem;
+}
+
+.fv-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+  margin-top: 1rem;
+}
+
+.fv-button {
+  align-items: center;
+  background: var(--fv-surface-raised);
+  border: 1px solid var(--fv-border);
+  border-radius: 0.4rem;
+  color: var(--md-default-fg-color);
+  cursor: pointer;
+  display: inline-flex;
+  font: inherit;
+  font-size: 0.72rem;
+  font-weight: 600;
+  gap: 0.35rem;
+  justify-content: center;
+  line-height: 1.2;
+  min-height: 2.35rem;
+  padding: 0.5rem 0.85rem;
+  text-decoration: none;
+  transition: background-color 0.15s, border-color 0.15s, color 0.15s;
+}
+
+.fv-button:hover {
+  border-color: var(--fv-signal);
+  color: var(--md-default-fg-color);
+}
+
+.fv-button--small {
+  font-size: 0.64rem;
+  min-height: 2rem;
+  padding: 0.35rem 0.6rem;
+}
+
+.fv-button[disabled] {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.fv-cards {
+  display: grid;
+  gap: 0.75rem;
+  grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+  margin: 1rem 0 1.4rem;
+}
+
+.fv-card {
+  background: var(--fv-surface);
+  border: 1px solid var(--fv-border);
+  border-radius: 0.65rem;
+  padding: 0.85rem 0.95rem;
+}
+
+.fv-card h3 {
+  margin-top: 0;
+}
+
+.fv-card p:last-child {
+  margin-bottom: 0;
+}
+
+/* Scenario and transport chooser. */
+
+.fv-chooser {
+  display: grid;
+  gap: 0.7rem;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  margin: 0.7rem 0;
+}
+
+.fv-choice-group {
+  border: 0;
+  margin: 0;
+  min-width: 0;
+  padding: 0;
+}
+
+.fv-choice-group legend {
+  color: var(--md-default-fg-color);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  margin-bottom: 0.35rem;
+  padding: 0;
+  text-transform: uppercase;
+}
+
+.fv-choice-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.fv-chooser input[type="radio"],
+.fv-generator .fv-choice-row input[type="radio"] {
+  height: 1px;
+  opacity: 0;
+  position: absolute;
+  width: 1px;
+}
+
+.fv-chooser label,
+.fv-generator .fv-choice-row label {
+  background: var(--fv-surface);
+  border: 1px solid var(--fv-border);
+  border-radius: 999px;
+  color: var(--md-default-fg-color);
+  cursor: pointer;
+  font-size: 0.68rem;
+  font-weight: 600;
+  padding: 0.4rem 0.75rem;
+  transition: background-color 0.15s, border-color 0.15s, color 0.15s;
+}
+
+.fv-chooser input:checked + label,
+.fv-generator .fv-choice-row input:checked + label {
+  background: var(--md-primary-fg-color);
+  border-color: var(--md-primary-fg-color);
+  color: #f3f8ff;
+}
+
+.fv-choice-note {
+  color: var(--fv-muted);
+  font-size: 0.7rem;
+  margin: 0.5rem 0 0;
+}
+
+.fv-selection-panel {
+  background: var(--fv-surface);
+  border: 1px solid var(--fv-border);
+  border-left: 0.2rem solid var(--fv-signal);
+  border-radius: 0.4rem;
+  margin: 0.7rem 0 1rem;
+  padding: 0.7rem 0.9rem;
+}
+
+.fv-selection-panel p {
+  margin: 0.25rem 0;
+}
+
+/* Accessible traffic path diagram. */
+
+.fv-diagram {
+  align-items: stretch;
+  display: grid;
+  gap: 0.45rem;
+  grid-template-columns: minmax(6.5rem, 1fr) auto minmax(6.5rem, 1fr) auto minmax(6.5rem, 1fr) auto minmax(6.5rem, 1fr) auto minmax(6.5rem, 1fr);
+  margin: 1rem 0;
+}
+
+.fv-node {
+  background: var(--fv-surface);
+  border: 1px solid var(--fv-border);
+  border-radius: 0.55rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  justify-content: center;
+  min-height: 4.2rem;
+  padding: 0.55rem 0.65rem;
+  text-align: center;
+}
+
+.fv-node strong {
+  color: var(--md-default-fg-color);
+  font-size: 0.7rem;
+}
+
+.fv-node span {
+  color: var(--fv-muted);
+  font-size: 0.6rem;
+  line-height: 1.35;
+}
+
+.fv-node--store {
+  background: var(--fv-signal-soft);
+  border-color: var(--fv-signal);
+}
+
+.fv-arrow {
+  align-items: center;
+  color: var(--fv-signal);
+  display: flex;
+  font-size: 0.9rem;
+  font-weight: 700;
+  justify-content: center;
+}
+
+.fv-path-legend {
+  color: var(--fv-muted);
+  font-size: 0.68rem;
+  margin-top: -0.3rem;
+}
+
+
+/* Static command tabs that work without JavaScript. */
+
+.fv-tabs {
+  margin: 1rem 0 1.2rem;
+}
+
+.fv-tab-labels {
+  align-items: center;
+  border-bottom: 1px solid var(--fv-border);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+
+.fv-tab-labels input[type="radio"] {
+  height: 1px;
+  opacity: 0;
+  position: absolute;
+  width: 1px;
+}
+
+.fv-tab-labels label {
+  border-bottom: 2px solid transparent;
+  color: var(--fv-muted);
+  cursor: pointer;
+  font-size: 0.68rem;
+  font-weight: 600;
+  margin-bottom: -1px;
+  padding: 0.45rem 0.7rem;
+}
+
+.fv-tab-labels input:checked + label {
+  border-bottom-color: var(--fv-signal);
+  color: var(--md-default-fg-color);
+}
+
+.fv-tab-labels input:focus-visible + label {
+  outline: 0.18rem solid var(--fv-signal);
+  outline-offset: 0.1rem;
+}
+
+.fv-tab-panel {
+  display: none;
+}
+
+.fv-tabs:has(#fv-os-unix:checked) .fv-tab-panel[data-fv-tab-panel="unix"],
+.fv-tabs:has(#fv-os-windows:checked) .fv-tab-panel[data-fv-tab-panel="windows"] {
+  display: block;
+}
+
+.fv-tab-panel pre {
+  margin-top: 0.55rem;
+}
+
+/* Configuration generator. */
+
+.fv-generator {
+  background: var(--fv-surface);
+  border: 1px solid var(--fv-border);
+  border-radius: 0.75rem;
+  margin: 1rem 0;
+  padding: clamp(0.8rem, 3vw, 1.25rem);
+}
+
+.fv-generator fieldset {
+  border: 0;
+  margin: 0 0 1.1rem;
+  min-width: 0;
+  padding: 0;
+}
+
+.fv-generator legend {
+  color: var(--md-default-fg-color);
+  font-size: 0.78rem;
+  font-weight: 700;
+  margin-bottom: 0.55rem;
+  padding: 0;
+}
+
+.fv-grid {
+  display: grid;
+  gap: 0.75rem;
+  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+}
+
+.fv-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.fv-field label,
+.fv-label {
+  color: var(--md-default-fg-color);
+  font-size: 0.66rem;
+  font-weight: 600;
+}
+
+.fv-field input,
+.fv-field select,
+.fv-field textarea {
+  background: var(--fv-surface-raised);
+  border: 1px solid var(--fv-border);
+  border-radius: 0.35rem;
+  color: var(--md-default-fg-color);
+  font: inherit;
+  font-size: 0.7rem;
+  min-height: 2.3rem;
+  padding: 0.45rem 0.55rem;
+  width: 100%;
+}
+
+.fv-field textarea {
+  line-height: 1.45;
+  min-height: 6.2rem;
+  resize: vertical;
+}
+
+.fv-field input[readonly] {
+  background: var(--fv-surface);
+  font-family: var(--md-code-font, monospace);
+  font-size: 0.66rem;
+}
+
+.fv-field--disabled {
+  opacity: 0.6;
+}
+
+.fv-field input[aria-invalid="true"],
+.fv-field select[aria-invalid="true"],
+.fv-field textarea[aria-invalid="true"] {
+  border-color: var(--fv-error);
+  box-shadow: 0 0 0 1px var(--fv-error);
+}
+
+.fv-hint {
+  color: var(--fv-muted);
+  font-size: 0.62rem;
+  line-height: 1.45;
+  margin: 0;
+}
+
+.fv-rules {
+  background: var(--fv-surface-raised);
+  border: 1px dashed var(--fv-border);
+  border-radius: 0.35rem;
+  color: var(--fv-muted);
+  font-size: 0.62rem;
+  line-height: 1.5;
+  margin: 0.3rem 0 0;
+  padding: 0.45rem 0.55rem;
+}
+
+.fv-rules ul {
+  margin: 0.2rem 0 0;
+  padding-left: 1rem;
+}
+
+.fv-error {
+  background: var(--fv-error-bg);
+  border-radius: 0.25rem;
+  color: var(--fv-error);
+  font-size: 0.63rem;
+  font-weight: 600;
+  margin: 0;
+  padding: 0.3rem 0.45rem;
+}
+
+.fv-warning {
+  background: var(--fv-warning-bg);
+  border-radius: 0.25rem;
+  color: var(--fv-warning);
+  font-size: 0.63rem;
+  margin: 0.3rem 0 0;
+  padding: 0.35rem 0.45rem;
+}
+
+.fv-check {
+  align-items: flex-start;
+  color: var(--md-default-fg-color);
+  display: flex;
+  font-size: 0.67rem;
+  gap: 0.4rem;
+  line-height: 1.4;
+  margin-top: 0.3rem;
+}
+
+.fv-check input {
+  margin-top: 0.15rem;
+  min-height: auto;
+  width: auto;
+}
+
+.fv-uuid-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.fv-uuid-row input {
+  flex: 1 1 14rem;
+}
+
+.fv-transport-fields[hidden] {
+  display: none;
+}
+
+.fv-preview-grid {
+  display: grid;
+  gap: 0.8rem;
+  grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr));
+}
+
+.fv-preview {
+  background: var(--fv-surface-raised);
+  border: 1px solid var(--fv-border);
+  border-radius: 0.5rem;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.fv-preview__header {
+  align-items: center;
+  border-bottom: 1px solid var(--fv-border);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  justify-content: space-between;
+  padding: 0.5rem 0.6rem;
+}
+
+.fv-preview__header h3 {
+  font-size: 0.72rem;
+  margin: 0;
+}
+
+.fv-preview__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+
+.fv-preview pre {
+  background: transparent;
+  font-size: 0.62rem;
+  line-height: 1.5;
+  margin: 0;
+  max-height: 28rem;
+  overflow: auto;
+  padding: 0.65rem;
+  white-space: pre;
+}
+
+.fv-preview code {
+  background: transparent;
+  padding: 0;
+  white-space: pre;
+}
+
+.fv-status {
+  background: var(--fv-ok-bg);
+  border-radius: 0.35rem;
+  color: var(--fv-ok);
+  font-size: 0.65rem;
+  font-weight: 600;
+  margin: 0.6rem 0 0;
+  min-height: 1.6rem;
+  padding: 0.35rem 0.5rem;
+}
+
+.fv-status:empty {
+  background: transparent;
+  padding: 0;
+}
+
+.fv-commands {
+  margin-top: 1rem;
+}
+
+.fv-commands pre {
+  margin-top: 0.4rem;
+}
+
+.fv-env-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  margin: 0.35rem 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fv-env-list code {
+  background: var(--fv-signal-soft);
+  border: 1px solid var(--fv-border);
+  border-radius: 0.3rem;
+  color: var(--md-default-fg-color);
+  font-size: 0.64rem;
+  padding: 0.15rem 0.35rem;
+}
+
+.fv-noscript {
+  background: var(--fv-warning-bg);
+  border-left: 0.2rem solid var(--fv-warning);
+  border-radius: 0.35rem;
+  color: var(--fv-warning);
+  margin: 1rem 0;
+  padding: 0.6rem 0.8rem;
+}
+
+.fv-diagnostics-output {
+  background: var(--md-code-bg-color);
+  border: 1px solid var(--fv-border);
+  border-radius: 0.5rem;
+  font-size: 0.68rem;
+  padding: 0.8rem;
+  white-space: pre-wrap;
+}
+
+@media (max-width: 48em) {
+  .fv-diagram {
+    grid-template-columns: 1fr;
+  }
+
+  .fv-arrow {
+    transform: rotate(90deg);
+    min-height: 1.4rem;
+  }
+
+  .fv-node {
+    min-height: 0;
+  }
+
+  .fv-preview pre {
+    max-height: 20rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fv-button,
+  .fv-chooser label {
+    transition: none;
+  }
+}

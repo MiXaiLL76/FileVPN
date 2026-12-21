@@ -80,6 +80,71 @@ impl TransportOptions {
         }
     }
 
+    pub(crate) fn summary(&self, directory: Option<&Path>) -> String {
+        let prefix = self.prefix.as_deref().unwrap_or("filevpn");
+        match self.kind.unwrap_or(TransportKind::File) {
+            TransportKind::File => match directory {
+                Some(directory) => format!("file, directory {}", directory.display()),
+                None => "file, directory not set".into(),
+            },
+            TransportKind::S3 => {
+                let bucket = self.bucket.as_deref().unwrap_or("<missing>");
+                let region = self.region.as_deref().unwrap_or("<AWS SDK chain>");
+                let path_style = self.path_style.unwrap_or(self.endpoint.is_some());
+                let endpoint = self
+                    .endpoint
+                    .as_deref()
+                    .map(|_| ", custom endpoint configured")
+                    .unwrap_or_default();
+                format!(
+                    "s3, bucket {bucket}, region {region}, prefix {prefix}, path_style {path_style}{endpoint}"
+                )
+            }
+            TransportKind::Webdav => format!("webdav, custom endpoint configured, prefix {prefix}"),
+        }
+    }
+
+    pub(crate) fn validate_static(&self, directory: Option<&Path>) -> Result<(), Box<dyn Error>> {
+        let prefix = self.prefix.as_deref().unwrap_or("filevpn");
+        if prefix.is_empty()
+            || prefix.len() > 128
+            || !prefix
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+        {
+            return Err(
+                "invalid transport prefix: use 1-128 ASCII letters, digits, hyphens, or underscores"
+                    .into(),
+            );
+        }
+        match self.kind.unwrap_or(TransportKind::File) {
+            TransportKind::File => {
+                if directory.is_none() {
+                    return Err("file transport requires directory in the config".into());
+                }
+            }
+            TransportKind::S3 => {
+                if self.bucket.as_deref().is_none_or(str::is_empty) {
+                    return Err("S3 transport requires transport.bucket in the config".into());
+                }
+                if let Some(endpoint) = &self.endpoint {
+                    Storage::validate_endpoint(endpoint, false)
+                        .map_err(|error| format!("invalid S3 transport.endpoint: {error}"))?;
+                }
+            }
+            TransportKind::Webdav => {
+                let endpoint = self
+                    .endpoint
+                    .as_deref()
+                    .filter(|value| !value.is_empty())
+                    .ok_or("WebDAV transport requires transport.endpoint in the config")?;
+                Storage::validate_endpoint(endpoint, true)
+                    .map_err(|error| format!("invalid WebDAV transport.endpoint: {error}"))?;
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) async fn build(
         self,
         directory: Option<PathBuf>,
@@ -301,6 +366,9 @@ pub(crate) struct ServerOptions {
     /// Allow configured clients to connect to any TCP destination
     #[arg(long, conflicts_with = "allow_target")]
     allow_all_targets: bool,
+    /// Close an idle tunnel after this many seconds [default: 300]
+    #[arg(long)]
+    pub(crate) idle_timeout_secs: Option<u64>,
 }
 
 impl ServerOptions {
@@ -328,7 +396,15 @@ impl ServerOptions {
         if client_ids.is_empty() {
             return Err("specify at least one --client-id or set client_ids in the config".into());
         }
+        let idle_timeout_secs = self
+            .idle_timeout_secs
+            .or(file.idle_timeout_secs)
+            .unwrap_or(filevpn::tunnel::DEFAULT_IDLE_TIMEOUT_SECS);
+        if idle_timeout_secs == 0 {
+            return Err("idle_timeout_secs must be greater than zero".into());
+        }
         Ok(ServerSettings {
+            idle_timeout: std::time::Duration::from_secs(idle_timeout_secs),
             terminal: file.terminal,
             directory: self.directory.or(file.directory),
             log_file: self
@@ -351,6 +427,7 @@ pub(crate) struct ServerSettings {
     pub(crate) client_ids: Vec<Uuid>,
     pub(crate) allow_targets: Vec<SocketAddr>,
     pub(crate) allow_all_targets: bool,
+    pub(crate) idle_timeout: std::time::Duration,
 }
 
 #[derive(Args, Default, Deserialize)]
@@ -384,6 +461,9 @@ pub(crate) struct ClientOptions {
     #[arg(long)]
     #[serde(rename = "tunnel_targets", deserialize_with = "deserialize_rules")]
     pub(crate) tunnel_target: Vec<TunnelRule>,
+    /// Close an idle tunnel after this many seconds [default: 300]
+    #[arg(long)]
+    pub(crate) idle_timeout_secs: Option<u64>,
 }
 
 #[derive(Clone, Deserialize)]
@@ -411,15 +491,44 @@ impl FromStr for Forward {
 
 impl ClientOptions {
     pub(crate) fn resolve(self, config: Option<&Path>) -> Result<ClientSettings, Box<dyn Error>> {
+        self.resolve_inner(config, true)
+    }
+
+    pub(crate) fn resolve_for_check(
+        self,
+        config: Option<&Path>,
+    ) -> Result<ClientSettings, Box<dyn Error>> {
+        self.resolve_inner(config, false)
+    }
+
+    fn resolve_inner(
+        self,
+        config: Option<&Path>,
+        persist_id: bool,
+    ) -> Result<ClientSettings, Box<dyn Error>> {
         let file: Self = load_optional(config)?;
         let (client_id, generated_id) = match self.client_id.or(file.client_id) {
             Some(id) => (id, false),
-            None => {
+            None if persist_id => {
                 let path = config.ok_or("specify --client-id or pass a config file")?;
                 (persist_client_id(path)?, true)
             }
+            None => {
+                return Err(
+                    "client_id is missing: add a UUID to the config or let filevpn client generate one"
+                        .into(),
+                );
+            }
         };
+        let idle_timeout_secs = self
+            .idle_timeout_secs
+            .or(file.idle_timeout_secs)
+            .unwrap_or(filevpn::tunnel::DEFAULT_IDLE_TIMEOUT_SECS);
+        if idle_timeout_secs == 0 {
+            return Err("idle_timeout_secs must be greater than zero".into());
+        }
         Ok(ClientSettings {
+            idle_timeout: std::time::Duration::from_secs(idle_timeout_secs),
             terminal: file.terminal,
             directory: self.directory.or(file.directory),
             log_file: self
@@ -498,6 +607,7 @@ pub(crate) struct ClientSettings {
     pub(crate) socks5_listen: Option<SocketAddr>,
     pub(crate) forward: Option<Forward>,
     pub(crate) tunnel_targets: Vec<TunnelRule>,
+    pub(crate) idle_timeout: std::time::Duration,
 }
 
 fn prefer_cli_list<T>(cli: Vec<T>, file: Vec<T>) -> Vec<T> {
@@ -515,6 +625,76 @@ fn deserialize_rules<'de, D: Deserializer<'de>>(
 
 fn load_optional<T: Default + DeserializeOwned>(path: Option<&Path>) -> Result<T, Box<dyn Error>> {
     path.map(load).transpose().map(Option::unwrap_or_default)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ConfigRole {
+    Client,
+    Server,
+}
+
+impl std::fmt::Display for ConfigRole {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Client => out.write_str("client"),
+            Self::Server => out.write_str("server"),
+        }
+    }
+}
+
+pub(crate) fn detect_role(path: &Path) -> Result<ConfigRole, Box<dyn Error>> {
+    let source = fs::read_to_string(path)
+        .map_err(|error| format!("cannot read {}: {error}", path.display()))?;
+    let extension = path.extension().and_then(|extension| extension.to_str());
+    let keys: Vec<String> = match extension {
+        Some("toml") => toml::from_str::<toml::Table>(&source)
+            .map_err(|error| {
+                format!(
+                    "invalid configuration in {}: {}",
+                    path.display(),
+                    error.message()
+                )
+            })?
+            .keys()
+            .cloned()
+            .collect(),
+        Some("yaml" | "yml") => serde_yaml_ng::from_str::<serde_yaml_ng::Mapping>(&source)
+            .map_err(|error| format!("invalid configuration in {}: {error}", path.display()))?
+            .keys()
+            .map(|key| key.as_str().unwrap_or_default().to_owned())
+            .collect(),
+        _ => {
+            return Err(format!(
+                "{}: expected a .toml, .yaml, or .yml configuration file",
+                path.display()
+            )
+            .into());
+        }
+    };
+    let has_server = keys.iter().any(|key| {
+        matches!(
+            key.as_str(),
+            "allow_targets" | "allow_all_targets" | "client_ids"
+        )
+    });
+    let has_client = keys.iter().any(|key| {
+        matches!(
+            key.as_str(),
+            "listen" | "socks5_listen" | "tunnel_targets" | "forward"
+        )
+    });
+    if has_server && has_client {
+        return Err(format!(
+            "{} mixes client and server configuration fields",
+            path.display()
+        )
+        .into());
+    }
+    Ok(if has_server {
+        ConfigRole::Server
+    } else {
+        ConfigRole::Client
+    })
 }
 
 pub(crate) fn load<T: DeserializeOwned>(path: &Path) -> Result<T, Box<dyn Error>> {
